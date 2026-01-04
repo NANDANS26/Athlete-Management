@@ -450,7 +450,6 @@ const AthleteOnboarding = () => {
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
               onClick={handleTakeOath}
-              disabled={loading || nutritionPlan.length === 0 || trainingPlan.length === 0}
               className={`flex items-center justify-center gap-2 bg-primary hover:bg-secondary 
                 text-white px-8 py-3 rounded-lg mx-auto ${loading || nutritionPlan.length === 0 || trainingPlan.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
