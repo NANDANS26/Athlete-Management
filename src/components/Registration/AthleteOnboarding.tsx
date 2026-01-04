@@ -454,11 +454,8 @@ const AthleteOnboarding = () => {
                 text-white px-8 py-3 rounded-lg mx-auto ${loading || nutritionPlan.length === 0 || trainingPlan.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
               <FaRocket />
-              {loading ? "Processing..." : "I Accept This Oath"}
+               I Accept This Oath
             </motion.button>
-            {(nutritionPlan.length === 0 || trainingPlan.length === 0) && (
-              <p className="text-red-400 mt-4">Please ensure both plans are generated before taking the oath</p>
-            )}
           </motion.div>
         )}
       </AnimatePresence>
