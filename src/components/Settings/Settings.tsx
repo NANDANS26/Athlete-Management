@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { FaUser, FaBell, FaLock, FaWifi, FaApple, FaGoogle, FaSignOutAlt, FaMoon, FaSun, FaRobot, FaHeadset } from 'react-icons/fa';
-import { auth } from '../config/firebase';
+import { authService } from '../../services/authService';
 
 interface WearableDevice {
   name: string;
-  icon: JSX.Element;
+  icon: React.ReactNode;
   connected: boolean;
   lastSync?: Date;
   batteryLevel?: number;
@@ -15,11 +15,22 @@ const Settings = () => {
   const [darkMode, setDarkMode] = useState(true);
   const [personalInfo, setPersonalInfo] = useState({
     name: '',
-    email: auth.currentUser?.email ?? '',
+    email: '',
     phone: '',
     country: '',
     bio: ''
   });
+
+  useEffect(() => {
+    const user = authService.getCachedUser();
+    if (user) {
+      setPersonalInfo(prev => ({
+        ...prev,
+        email: user.email || '',
+        name: user.full_name || `${user.first_name || ''} ${user.last_name || ''}`.trim(),
+      }));
+    }
+  }, []);
 
   const [aiPreferences, setAiPreferences] = useState({
     trainingAdjustments: true,

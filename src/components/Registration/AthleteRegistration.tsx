@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { db, auth } from '../config/firebase';
-import { doc, setDoc } from 'firebase/firestore';
+import { athleteService } from '../../services/athleteService';
 import { FaUser, FaWeight, FaHeartbeat, FaUtensils, FaCheck, FaTimes, FaInfoCircle } from 'react-icons/fa';
 import Particles from 'react-particles';
 import { loadSlim } from "tsparticles-slim";
@@ -146,13 +145,27 @@ const AthleteRegistration = () => {
     setError('');
 
     try {
-      const userId = auth.currentUser?.uid;
-      if (!userId) throw new Error('No user logged in');
-
-      await setDoc(doc(db, 'athletes', userId), {
-        ...formData,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+      await athleteService.updateMyProfile({
+        sport: formData.sport,
+        position: formData.position,
+        gender: formData.gender,
+        height_cm: formData.height,
+        weight_kg: formData.weight,
+        body_fat: formData.bodyFat,
+        muscle_mass: formData.muscleMass,
+        resting_heart_rate: formData.restingHeartRate,
+        sleep_hours: formData.sleepHours,
+        country: formData.country,
+        past_injuries: formData.pastInjuries,
+        medical_conditions: formData.medicalConditions,
+        allergies: formData.allergies,
+        training_goal: formData.trainingGoal,
+        training_intensity: formData.trainingIntensity,
+        diet_type: formData.dietType,
+        water_intake_liters: formData.waterIntake,
+        eating_habits: formData.eatingHabits,
+        takes_supplements: formData.takesSupplements,
+        supplement_list: formData.supplementList,
       });
 
       navigate('/journey-confirmation');

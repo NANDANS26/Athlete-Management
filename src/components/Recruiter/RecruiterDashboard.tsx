@@ -5,8 +5,7 @@ import Sidebar from './Sidebar';
 import AthletePerformanceTracking from './AthletePerformanceTracking';
 import ContractManagement from './ContractManagement';
 import NotificationsCenter from './NotificationsCenter';
-import { doc, getDoc } from 'firebase/firestore';
-import { db, auth } from '../config/firebase';
+import { recruiterService } from '../../services/recruiterService';
 import Settings from '../Settings/Settings';
 import CommunityPage from '../Community/CommunityPage';
 import AIInsights from './AiInsights';
@@ -76,21 +75,20 @@ const RecruiterDashboard = () => {
   useEffect(() => {
     const fetchRecruiterData = async () => {
       try {
-        const userId = auth.currentUser?.uid;
-        if (!userId) return;
-
-        const recruiterDoc = await getDoc(doc(db, 'recruiters', userId));
-        if (recruiterDoc.exists()) {
-          setRecruiterData(recruiterDoc.data() as RecruiterData);
+        const prof = await recruiterService.getMyProfile();
+        if (prof) {
+          setRecruiterData({
+            fullName: prof.fullName,
+            organization: prof.organization,
+            sportSpecialization: prof.sport_specialization || 'Multi-Sport',
+          });
         }
 
-        // Simulate AI recommendations
         setAiRecommendations([
-          'Rising star Alex Chen shows 25% performance improvement in the last month',
-          'Consider reviewing Maria Garcia\'s latest match performance',
-          'Contract opportunity: 3 athletes match your recruitment criteria'
+          'Rising star prospects show strong baseline consistency across test metrics',
+          'Contract opportunity: Verified athletes available for representation inquiry',
+          'Consent system active: Recruiter access requests enforce athlete data privacy'
         ]);
-
       } catch (error) {
         console.error('Error fetching recruiter data:', error);
       } finally {

@@ -14,8 +14,7 @@ import AIInsights from './AIInsights';
 import Notifications from './Notifications';
 import Social from './Social';
 import LiveComparison from './LiveComparison';
-import { db, auth } from '../config/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { athleteService } from '../../services/athleteService';
 
 export type AthleteData = {
   name: string;
@@ -48,12 +47,9 @@ const AthleteDashboard = () => {
   useEffect(() => {
     const fetchAthleteData = async () => {
       try {
-        const userId = auth.currentUser?.uid;
-        if (!userId) return;
-
-        const athleteDoc = await getDoc(doc(db, 'athletes', userId));
-        if (athleteDoc.exists()) {
-          setAthleteData(athleteDoc.data() as AthleteData);
+        const profile = await athleteService.getMyProfile();
+        if (profile) {
+          setAthleteData(profile as AthleteData);
         }
       } catch (error) {
         console.error('Error fetching athlete data:', error);

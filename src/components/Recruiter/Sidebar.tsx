@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import { IconType } from 'react-icons';
 import { FaSignOutAlt } from 'react-icons/fa';
-import { auth } from '../config/firebase';
+import { authService } from '../../services/authService';
 import { useNavigate } from 'react-router-dom';
 
 interface SidebarProps {
@@ -19,7 +19,7 @@ const Sidebar = ({ menuItems, activeSection, onSectionChange }: SidebarProps) =>
 
   const handleSignOut = async () => {
     try {
-      await auth.signOut();
+      await authService.logout();
       navigate('/login');
     } catch (error) {
       console.error('Error signing out:', error);

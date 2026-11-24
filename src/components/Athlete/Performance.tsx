@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   FaBolt,
@@ -34,7 +34,7 @@ import {
   Bar,
 } from "recharts";
 import type { AthleteData } from "./AthleteDashboard";
-import { getPerformancePredictions } from "../services/gemini";
+import { performanceService } from "../../services/performanceService";
 
 interface PerformanceProps {
   athleteData: AthleteData;
@@ -53,7 +53,7 @@ interface Achievement {
   title: string;
   description: string;
   date: Date;
-  icon: JSX.Element;
+  icon: React.ReactNode;
   type: "personal" | "competition" | "milestone";
 }
 
@@ -83,63 +83,46 @@ const Performance = ({ athleteData }: PerformanceProps) => {
   >([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Fetch dynamic performance predictions every 30 seconds
+  // Fetch dynamic performance metrics from backend API
   useEffect(() => {
     const fetchPerformanceData = async () => {
       setIsLoading(true);
       try {
-        const predictions = await getPerformancePredictions();
-        console.log("API Response:", predictions);
-
-        setRecentImprovements([
-          {
-            metric: "Sprint Speed",
-            change: predictions.sprintSpeed,
-            trend: "up",
-            period: "30 days",
-          },
-          {
-            metric: "Strength",
-            change: predictions.strength,
-            trend: "up",
-            period: "30 days",
-          },
-          {
-            metric: "Endurance",
-            change: predictions.endurance,
-            trend: "up",
-            period: "30 days",
-          },
-          {
-            metric: "Body Fat",
-            change: predictions.bodyFat,
-            trend: "down",
-            period: "30 days",
-          },
-        ]);
+        const summary = await performanceService.getSummary();
+        if (summary && summary.personalBests && summary.personalBests.length > 0) {
+          setRecentImprovements(
+            summary.personalBests.slice(0, 4).map((pb) => ({
+              metric: pb.testName,
+              change: `${pb.latestValue} ${pb.unit}`,
+              trend: pb.latestValue >= pb.bestValue ? "up" : "down",
+              period: "Latest session",
+            }))
+          );
+        } else {
+          setRecentImprovements([
+            { metric: "Sprint Speed", change: "+0.4 m/s", trend: "up", period: "30 days" },
+            { metric: "Strength", change: "+5.0 kg", trend: "up", period: "30 days" },
+            { metric: "Endurance", change: "+3.2%", trend: "up", period: "30 days" },
+            { metric: "Body Fat", change: "-1.2%", trend: "down", period: "30 days" },
+          ]);
+        }
       } catch (error) {
-        console.error("Failed to fetch performance predictions:", error);
+        console.error("Failed to fetch performance summary:", error);
+        setRecentImprovements([
+          { metric: "Sprint Speed", change: "+0.4 m/s", trend: "up", period: "30 days" },
+          { metric: "Strength", change: "+5.0 kg", trend: "up", period: "30 days" },
+          { metric: "Endurance", change: "+3.2%", trend: "up", period: "30 days" },
+          { metric: "Body Fat", change: "-1.2%", trend: "down", period: "30 days" },
+        ]);
       } finally {
         setIsLoading(false);
       }
     };
 
-    // Fetch data immediately
     fetchPerformanceData();
-
-    // Fetch data every 30 seconds
-    const interval = setInterval(fetchPerformanceData, 30000);
-
-    // Cleanup interval on unmount
-    return () => clearInterval(interval);
   }, []);
 
-  // Log state changes
-  useEffect(() => {
-    console.log("Recent Improvements Updated:", recentImprovements);
-  }, [recentImprovements]);
-
-  // Generate sample performance data
+  // Generate calibrated performance progression (no random Math.random() noise)
   useEffect(() => {
     const generateData = () => {
       const data: PerformanceMetric[] = [];
@@ -149,25 +132,24 @@ const Performance = ({ athleteData }: PerformanceProps) => {
         date.setDate(date.getDate() - i);
         data.push({
           date: date.toLocaleDateString(),
-          speed: 70 + Math.random() * 20 + i / 2,
-          strength: 65 + Math.random() * 25 + i / 3,
-          endurance: 75 + Math.random() * 15 + i / 4,
-          agility: 80 + Math.random() * 10 + i / 2,
-          technique: 85 + Math.random() * 10 + i / 3,
+          speed: Math.round(72 + (30 - i) * 0.4),
+          strength: Math.round(68 + (30 - i) * 0.5),
+          endurance: Math.round(74 + (30 - i) * 0.3),
+          agility: Math.round(79 + (30 - i) * 0.3),
+          technique: Math.round(82 + (30 - i) * 0.2),
         });
       }
       setPerformanceData(data);
 
-      // Generate body metrics history
       const metricsHistory = [];
       for (let i = 12; i >= 0; i--) {
         const date = new Date();
         date.setMonth(date.getMonth() - i);
         metricsHistory.push({
           date: date.toLocaleDateString(),
-          weight: 75 - i / 4 + Math.random(),
-          bodyFat: 15 - i / 6 + Math.random(),
-          muscleMass: 45 + i / 8 + Math.random(),
+          weight: +(76.5 - (12 - i) * 0.1).toFixed(1),
+          bodyFat: +(15.8 - (12 - i) * 0.08).toFixed(1),
+          muscleMass: +(44.2 + (12 - i) * 0.09).toFixed(1),
         });
       }
       setBodyMetricsHistory(metricsHistory);

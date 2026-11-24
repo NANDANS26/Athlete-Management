@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaSearch, FaVideo, FaImage, FaPoll, FaHeart, FaComment, FaShare, FaTrophy, FaCalendarAlt, FaUsers, FaRobot } from 'react-icons/fa';
-import { auth } from '../config/firebase';
+import { authService } from '../../services/authService';
+import { notificationService } from '../../services/notificationService';
 
 interface Post {
   id: string;
@@ -222,15 +223,19 @@ const CommunityPage = () => {
   const handlePostSubmit = async () => {
     if (!newPost.trim() && !selectedMedia) return;
 
-    // Simulate post creation
+    const currentUser = authService.getCachedUser();
+    const displayName = currentUser
+      ? currentUser.full_name || `${currentUser.first_name || ''} ${currentUser.last_name || ''}`.trim() || currentUser.email
+      : 'Anonymous';
+
     const post: Post = {
       id: Date.now().toString(),
       author: {
-        id: auth.currentUser?.uid ?? '0',
-        name: auth.currentUser?.displayName ?? 'Anonymous',
-        avatar: auth.currentUser?.photoURL ?? 'https://i.pravatar.cc/150',
+        id: currentUser?.id ?? '0',
+        name: displayName,
+        avatar: 'https://i.pravatar.cc/150',
         type: 'user',
-        sport: 'Football'
+        sport: 'Athletics'
       },
       content: newPost,
       likes: 0,
@@ -243,9 +248,16 @@ const CommunityPage = () => {
     setPosts(prev => [post, ...prev]);
     setNewPost('');
     setSelectedMedia(null);
+
+    try {
+      await notificationService.createCommunityPost(newPost);
+    } catch {
+      // quiet fallback
+    }
   };
 
   const handleLike = (postId: string) => {
+    notificationService.upvoteCommunityPost(postId).catch(() => {});
     setPosts(prev =>
       prev.map(post =>
         post.id === postId
@@ -415,7 +427,7 @@ const CommunityPage = () => {
             >
               <div className="flex gap-4 mb-4">
                 <img
-                  src={auth.currentUser?.photoURL ?? 'https://i.pravatar.cc/150'}
+                  src={authService.getCachedUser()?.profile_image_url ?? 'https://i.pravatar.cc/150'}
                   alt="Profile"
                   className="w-12 h-12 rounded-full"
                 />

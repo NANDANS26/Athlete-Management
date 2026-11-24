@@ -10,7 +10,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.2.1",
     "@nivo/bar": "^0.84.0",
     "@nivo/core": "^0.84.0",
     "@nivo/line": "^0.84.0",
@@ -21,7 +20,6 @@
     "@tsparticles/react": "^3.0.0",
     "autoprefixer": "^10.4.17",
     "date-fns": "^3.3.1",
-    "firebase": "^10.8.0",
     "framer-motion": "^11.18.2",
     "globals": "^14.0.0",
     "postcss": "^8.4.35",

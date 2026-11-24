@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   FaGoogle, FaHeart, FaBed, FaTint, FaRunning, FaBrain, FaPlus,
@@ -6,16 +6,16 @@ import {
   FaExclamationTriangle, FaSpinner
 } from 'react-icons/fa';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { useWearableStore, syncHealthMetricsToFirebase, subscribeToHealthMetrics, generateRandomMetrics } from '../services/wearableStore';
+import { useWearableStore, subscribeToHealthMetrics, getCalibratedMetrics, syncHealthMetricsToBackend } from '../services/wearableStore';
 import { fetchGoogleFitData } from '../services/googleFit';
-import { auth, db } from '../config/firebase';
-import { doc, setDoc } from 'firebase/firestore';
+import { healthService } from '../../services/healthService';
+import { authService } from '../../services/authService';
 import type { HealthMetrics } from '../types';
 
 interface Device {
   id: string;
   name: string;
-  icon: JSX.Element;
+  icon: React.ReactNode;
   connected: boolean;
   lastSync?: Date;
   batteryLevel?: number;
@@ -62,29 +62,17 @@ const WearableSync = () => {
     clearHealthMetrics
   } = useWearableStore();
 
-  // Store health metrics in Firebase
+  // Store health metrics in PostgreSQL Backend
   const storeHealthMetricsInFirebase = async (metrics: HealthMetrics) => {
-    const userId = auth.currentUser?.uid;
-    if (!userId) return;
-  
     try {
-      await setDoc(doc(db, 'users', userId, 'healthMetrics', 'latest'), {
-        ...metrics,
-        timestamp: new Date().toISOString(),
-        userId
+      await healthService.recordRecovery({
+        recovery_score: metrics.sleep > 7 ? 88 : 72,
+        resting_hr: metrics.heartRate || 65,
+        sleep_quality_pct: metrics.sleep ? metrics.sleep * 10 : 80,
       });
-      console.log('Health metrics stored successfully');
+      console.log('Health metrics stored in PostgreSQL successfully');
     } catch (error: unknown) {
-      // Type-safe error handling
-      if (error instanceof Error) {
-        console.error('Firebase error:', {
-          message: error.message,
-          code: (error as { code?: string }).code,
-          details: (error as { details?: string }).details
-        });
-      } else {
-        console.error('Unknown error occurred:', error);
-      }
+      console.error('Failed to store health metrics in backend:', error);
     }
   };
 
@@ -101,19 +89,17 @@ const WearableSync = () => {
     }
   }, [connectedDevice]);
 
-  // Subscribe to Firebase real-time updates
+  // Subscribe to backend real-time updates
   useEffect(() => {
-    const userId = auth.currentUser?.uid;
-    if (!userId) return;
-  
+    const user = authService.getCachedUser();
+    const userId = user?.id || 'local-user';
+
     const unsubscribe = subscribeToHealthMetrics(userId, (metrics) => {
       updateHealthMetrics(metrics);
       setHealthData(prev => [...prev, metrics].slice(-30));
-      
-      // Add this call:
       storeHealthMetricsInFirebase(metrics);
     });
-  
+
     return () => unsubscribe();
   }, [updateHealthMetrics]);
 
@@ -121,21 +107,16 @@ const WearableSync = () => {
   const fetchAndUpdateGoogleFitData = useCallback(async () => {
     try {
       const data = await fetchGoogleFitData();
-      const userId = auth.currentUser?.uid;
-      if (!userId) return;
-  
+
       const newMetrics: HealthMetrics = {
         ...data,
         timestamp: new Date().toISOString(),
         lastUpdated: Date.now()
       };
-  
+
       updateHealthMetrics(newMetrics);
       setHealthData(prev => [...prev, newMetrics].slice(-30));
-      
-      // Add this call:
       await storeHealthMetricsInFirebase(newMetrics);
-  
     } catch (error) {
       console.error('Error fetching Google Fit data:', error);
     }
@@ -147,16 +128,16 @@ const WearableSync = () => {
 
     if (connectedDevice) {
       const fetchData = async () => {
-        const userId = auth.currentUser?.uid;
-        if (!userId) return;
+        const user = authService.getCachedUser();
+        const userId = user?.id || 'local-user';
 
         if (connectedDevice === 'google_fit') {
           await fetchAndUpdateGoogleFitData();
         } else {
-          // For Strava and Bluetooth, generate random data
-          const metrics = generateRandomMetrics();
+          // Calibrated steady metrics
+          const metrics = getCalibratedMetrics();
           updateHealthMetrics(metrics);
-          await syncHealthMetricsToFirebase(userId, metrics);
+          await syncHealthMetricsToBackend(userId, metrics);
 
           setHealthData(prev => [
             ...prev,

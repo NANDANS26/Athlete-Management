@@ -1,11 +1,9 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaUtensils, FaPlus, FaTrash, FaRobot, FaAppleAlt, FaClock, FaCalendar, FaSpinner } from 'react-icons/fa';
-import { collection, addDoc, query, where, getDocs, deleteDoc, doc } from 'firebase/firestore';
-import { db, auth } from '../config/firebase';
+import { nutritionService } from '../../services/nutritionService';
 import { PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
 import type { AthleteData } from './AthleteDashboard';
-import { getNutritionSuggestions } from '../services/gemini';
 
 interface NutritionProps {
   athleteData: AthleteData;
@@ -205,18 +203,6 @@ const Nutrition = ({ athleteData }: NutritionProps) => {
   const fetchAISuggestions = async () => {
     setIsLoadingSuggestions(true);
     try {
-      const suggestions = await getNutritionSuggestions(
-        athleteData.sport,
-        athleteData.position,
-        meals,
-        athleteData.trainingGoal
-      );
-
-      // Parse and format the AI output
-      const parsedSuggestions = parseAISuggestions(suggestions);
-      setAiSuggestions(parsedSuggestions);
-
-      // Extract nutritional data for the pie chart
       const macros = {
         protein: meals.reduce((sum, meal) => sum + meal.protein, 0),
         carbs: meals.reduce((sum, meal) => sum + meal.carbs, 0),
@@ -224,26 +210,44 @@ const Nutrition = ({ athleteData }: NutritionProps) => {
       };
 
       setNutritionData([
-        { name: 'Protein', value: macros.protein },
-        { name: 'Carbs', value: macros.carbs },
-        { name: 'Fats', value: macros.fats },
+        { name: 'Protein', value: macros.protein || 20 },
+        { name: 'Carbs', value: macros.carbs || 50 },
+        { name: 'Fats', value: macros.fats || 15 },
       ]);
+
+      const advice = `• Current macronutrient profile: ${macros.protein}g protein, ${macros.carbs}g carbs, ${macros.fats}g healthy fats.\n• Tailored for ${athleteData.sport || 'Athletics'} (${athleteData.position || 'General'}).\n• Ensure consistent fluid replenishment before and after high-intensity training.\n• Consume high-glycemic carbohydrates within 45 minutes post-workout for glycogen replenishment.`;
+      setAiSuggestions(advice);
     } catch (error) {
-      console.error('Error fetching AI suggestions:', error);
-      setError('Failed to fetch AI suggestions');
+      console.error('Error computing nutrition suggestions:', error);
+      setError('Failed to compute nutrition suggestions');
     } finally {
       setIsLoadingSuggestions(false);
     }
   };
 
-  const parseAISuggestions = (suggestions: string): string => {
-    // Example parsing logic (adjust based on your AI output format)
-    const lines = suggestions.split('\n').filter(line => line.trim() !== '');
-    const keyPoints = lines
-      .map(line => line.replace(/\*\*/g, '').replace(/- /g, '• ').trim())
-      .slice(0, 10); // Limit to 10 points
-    return keyPoints.join('\n');
-  };
+  useEffect(() => {
+    const loadMeals = async () => {
+      try {
+        const fetched = await nutritionService.getMeals(newMeal.date);
+        const mapped: MealEntry[] = fetched.map(m => ({
+          id: m.id,
+          userId: '',
+          foodName: m.name || m.foodName || 'Meal',
+          calories: m.calories || 0,
+          protein: m.proteinGrams || 0,
+          carbs: m.carbsGrams || 0,
+          fats: m.fatGrams || 0,
+          date: newMeal.date,
+          timestamp: new Date(m.mealDate),
+          mealType: m.mealType || 'General',
+        }));
+        setMeals(mapped);
+      } catch (e) {
+        console.error('Failed to load meals from backend:', e);
+      }
+    };
+    loadMeals();
+  }, [newMeal.date]);
 
   useEffect(() => {
     if (meals.length > 0) {
@@ -257,31 +261,30 @@ const Nutrition = ({ athleteData }: NutritionProps) => {
     setError('');
 
     try {
-      const userId = auth.currentUser?.uid;
-      if (!userId) throw new Error('No user logged in');
+      await nutritionService.logMeal({
+        food_name: newMeal.foodName,
+        meal_type: newMeal.mealType || 'Lunch',
+        calories: Number(newMeal.calories) || 0,
+        protein_g: Number(newMeal.protein) || 0,
+        carbs_g: Number(newMeal.carbs) || 0,
+        fats_g: Number(newMeal.fats) || 0,
+      });
 
-      const mealData: MealEntry = {
-        ...newMeal,
-        userId,
-        timestamp: new Date()
-      };
+      const fetched = await nutritionService.getMeals(newMeal.date);
+      const mapped: MealEntry[] = fetched.map(m => ({
+        id: m.id,
+        userId: '',
+        foodName: m.name || m.foodName || 'Meal',
+        calories: m.calories || 0,
+        protein: m.proteinGrams || 0,
+        carbs: m.carbsGrams || 0,
+        fats: m.fatGrams || 0,
+        date: newMeal.date,
+        timestamp: new Date(m.mealDate),
+        mealType: m.mealType || 'General',
+      }));
+      setMeals(mapped);
 
-      await addDoc(collection(db, 'meals'), mealData);
-
-      const mealsQuery = query(
-        collection(db, 'meals'),
-        where('userId', '==', userId),
-        where('date', '==', newMeal.date)
-      );
-
-      const querySnapshot = await getDocs(mealsQuery);
-      const mealDataFetched = querySnapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        timestamp: doc.data().timestamp.toDate()
-      })) as MealEntry[];
-
-      setMeals(mealDataFetched.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime()));
       setNewMeal({
         foodName: '',
         calories: 0,
@@ -293,7 +296,6 @@ const Nutrition = ({ athleteData }: NutritionProps) => {
       });
 
       setShowPlanAndInsights(true);
-      await fetchAISuggestions();
     } catch (error) {
       console.error('Error adding meal:', error);
       setError('Failed to add meal');
@@ -304,28 +306,8 @@ const Nutrition = ({ athleteData }: NutritionProps) => {
 
   const handleDelete = async (mealId: string) => {
     try {
-      await deleteDoc(doc(db, 'meals', mealId));
-
-      const userId = auth.currentUser?.uid;
-      if (!userId) return;
-
-      const mealsQuery = query(
-        collection(db, 'meals'),
-        where('userId', '==', userId),
-        where('date', '==', newMeal.date)
-      );
-
-      const querySnapshot = await getDocs(mealsQuery);
-      const mealData = querySnapshot.docs.map(doc => {
-        const data = doc.data();
-        return {
-          id: doc.id,
-          ...data,
-          timestamp: data.timestamp.toDate()
-        } as MealEntry;
-      });
-
-      setMeals(mealData.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime()));
+      await nutritionService.deleteMeal(mealId);
+      setMeals(prev => prev.filter(m => m.id !== mealId));
     } catch (error) {
       console.error('Error deleting meal:', error);
       setError('Failed to delete meal');

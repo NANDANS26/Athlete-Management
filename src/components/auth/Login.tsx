@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaGoogle, FaEye, FaEyeSlash, FaLock, FaEnvelope } from 'react-icons/fa';
-import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
-import { auth, db } from '../config/firebase';
+import { FaEye, FaEyeSlash, FaLock, FaEnvelope } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
 import Particles from 'react-particles';
 import { loadSlim } from 'tsparticles-slim';
 import type { Engine } from 'tsparticles-engine';
-import { doc, getDoc } from 'firebase/firestore';
+import { authService } from '../../services/authService';
+import { athleteService } from '../../services/athleteService';
+import { recruiterService } from '../../services/recruiterService';
 
 const Login = () => {
   const [email, setEmail] = useState('');
@@ -22,40 +22,37 @@ const Login = () => {
     await loadSlim(engine);
   };
 
-  const checkUserRegistration = async (userId: string) => {
+  const checkUserRegistration = async (roles: string[]) => {
     try {
-      // Check athlete collection first
-      const athleteDoc = await getDoc(doc(db, 'athletes', userId));
-      if (athleteDoc.exists()) {
-        const athleteData = athleteDoc.data();
-        // Check if registration is complete
-        if (athleteData.onboardingCompleted) {
+      if (roles.includes('recruiter')) {
+        try {
+          const recruiterData = await recruiterService.getMyProfile();
+          if (recruiterData?.profileComplete) {
+            return navigate('/dashboard/recruiter');
+          }
+          return navigate('/recruiter-registration');
+        } catch {
+          return navigate('/recruiter-registration');
+        }
+      }
+
+      // Default or athlete role
+      try {
+        const athleteData = await athleteService.getMyProfile();
+        if (athleteData?.onboardingCompleted) {
           return navigate('/dashboard/athlete');
-        } else if (athleteData.scheduleSet) {
+        } else if (athleteData?.scheduleSet) {
           return navigate('/athlete-onboarding');
-        } else if (athleteData.journeyStartDate) {
+        } else if (athleteData?.journeyStartDate) {
           return navigate('/schedule-journey');
         }
         return navigate('/athlete-registration');
+      } catch {
+        return navigate('/athlete-registration');
       }
-
-      // Check recruiter collection
-      const recruiterDoc = await getDoc(doc(db, 'recruiters', userId));
-      if (recruiterDoc.exists()) {
-        const recruiterData = recruiterDoc.data();
-        // Check if registration is complete
-        if (recruiterData.profileComplete) {
-          return navigate('/dashboard/recruiter');
-        }
-        return navigate('/recruiter-registration');
-      }
-
-      // If no data found in either collection, send to role selection
-      return navigate('/select-role');
-    } catch (error) {
-      console.error('Error checking user registration:', error);
-      setError('Error checking registration status');
-      setIsLoading(false);
+    } catch (err) {
+      console.error('Error routing user profile:', err);
+      return navigate('/dashboard/athlete');
     }
   };
 
@@ -63,27 +60,16 @@ const Login = () => {
     e.preventDefault();
     setIsLoading(true);
     setError('');
-    
+
     try {
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      await checkUserRegistration(userCredential.user.uid);
-    } catch (error) {
-      setError('Invalid email or password');
+      await authService.login({ email, password });
+      const user = await authService.getCurrentUser();
+      await checkUserRegistration(user.roles || ['athlete']);
+    } catch (err: any) {
+      setError(err?.data?.error?.message || err?.message || 'Invalid email or password');
       setIsShaking(true);
       setIsLoading(false);
       setTimeout(() => setIsShaking(false), 500);
-    }
-  };
-
-  const handleGoogleLogin = async () => {
-    setIsLoading(true);
-    const provider = new GoogleAuthProvider();
-    try {
-      const result = await signInWithPopup(auth, provider);
-      await checkUserRegistration(result.user.uid);
-    } catch (error) {
-      setError('Google sign-in failed');
-      setIsLoading(false);
     }
   };
 
@@ -156,6 +142,7 @@ const Login = () => {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Email"
+              required
               className="w-full bg-black/20 rounded-lg py-3 px-10 text-white placeholder-blue-300 
                 focus:ring-2 focus:ring-blue-500 focus:bg-black/30 transition-all duration-300"
               disabled={isLoading}
@@ -174,6 +161,7 @@ const Login = () => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password"
+              required
               className="w-full bg-black/20 rounded-lg py-3 px-10 text-white placeholder-blue-300 
                 focus:ring-2 focus:ring-blue-500 focus:bg-black/30 transition-all duration-300"
               disabled={isLoading}
@@ -203,28 +191,12 @@ const Login = () => {
             whileHover={{ scale: 1.05, boxShadow: '0px 0px 12px rgba(59, 130, 246, 0.8)' }}
             whileTap={{ scale: 0.95 }}
             className="w-full bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 
-              text-white py-3 rounded-lg font-semibold transition-all duration-300"
+              text-white py-3 rounded-lg font-semibold transition-all duration-300 cursor-pointer"
             disabled={isLoading}
           >
             {isLoading ? 'Logging in...' : 'Log In'}
           </motion.button>
         </form>
-
-        <div className="mt-6 relative flex justify-center text-sm">
-          <span className="px-2 bg-transparent text-blue-300">Or continue with</span>
-        </div>
-
-        <motion.button
-          onClick={handleGoogleLogin}
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          disabled={isLoading}
-          className="mt-4 w-full flex items-center justify-center gap-2 bg-black/20 hover:bg-black/30 
-            text-white py-3 rounded-lg font-semibold transition-all duration-300"
-        >
-          <FaGoogle />
-          Sign in with Google
-        </motion.button>
 
         <p className="mt-8 text-center text-blue-300">
           New to our platform?{' '}
