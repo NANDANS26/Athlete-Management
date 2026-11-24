@@ -102,6 +102,18 @@ class AuthRepository:
         stmt = select(RefreshSession).where(RefreshSession.token_hash == token_hash)
         return self.db.execute(stmt).scalar_one_or_none()
 
+    def get_latest_active_session_for_user(self, user_id: uuid.UUID) -> Optional[RefreshSession]:
+        stmt = (
+            select(RefreshSession)
+            .where(
+                RefreshSession.user_id == user_id,
+                RefreshSession.revoked_at.is_(None),
+                RefreshSession.expires_at > datetime.now(timezone.utc),
+            )
+            .order_by(RefreshSession.created_at.desc())
+        )
+        return self.db.execute(stmt).scalars().first()
+
     def revoke_refresh_session(self, session: RefreshSession) -> None:
         session.revoked_at = datetime.now(timezone.utc)
         self.db.add(session)

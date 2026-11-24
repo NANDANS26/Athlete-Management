@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FaUserTie, FaUsers, FaBell, FaRobot, FaFileContract, FaTrophy,  FaCog } from 'react-icons/fa';
+import { FaUserTie, FaUsers, FaBell, FaRobot, FaFileContract, FaTrophy, FaCog, FaSearch } from 'react-icons/fa';
 import Sidebar from './Sidebar';
 import AthletePerformanceTracking from './AthletePerformanceTracking';
+import GlobalScouting from './GlobalScouting';
 import ContractManagement from './ContractManagement';
 import NotificationsCenter from './NotificationsCenter';
 import { recruiterService } from '../../services/recruiterService';
@@ -26,6 +27,7 @@ interface QuickStat {
 }
 
 const menuItems = [
+  { icon: FaSearch, label: 'Global Scouting', id: 'scouting' },
   { icon: FaUsers, label: 'Athlete Performance Tracking', id: 'performance' },
   { icon: FaFileContract, label: 'Contract Management', id: 'contracts' },
   { icon: FaRobot, label: 'AiInsights', id: 'ai-insights' },
@@ -117,6 +119,8 @@ const RecruiterDashboard = () => {
     }
 
     switch (activeSection) {
+      case 'scouting':
+        return <GlobalScouting />;
       case 'performance':
         return <AthletePerformanceTracking />;
       case 'contracts':

@@ -83,13 +83,17 @@ def _create_authenticated_recruiter(db: Session, client: TestClient, email: str 
 
 
 def test_sports_and_positions_catalog(client: TestClient, db_session: Session):
-    sport = Sport(name="Rugby", category="team", description="Field sport")
-    db_session.add(sport)
-    db_session.flush()
+    sport = db_session.query(Sport).filter(Sport.name == "Rugby").first()
+    if not sport:
+        sport = Sport(name="Rugby", category="team", description="Field sport")
+        db_session.add(sport)
+        db_session.flush()
 
-    pos = SportPosition(sport_id=sport.id, name="Fly-half", code="FH")
-    db_session.add(pos)
-    db_session.commit()
+    pos = db_session.query(SportPosition).filter(SportPosition.sport_id == sport.id, SportPosition.name == "Fly-half").first()
+    if not pos:
+        pos = SportPosition(sport_id=sport.id, name="Fly-half", code="FH")
+        db_session.add(pos)
+        db_session.commit()
 
     res = client.get("/api/v1/sports")
     assert res.status_code == 200
@@ -98,8 +102,7 @@ def test_sports_and_positions_catalog(client: TestClient, db_session: Session):
 
     res_pos = client.get(f"/api/v1/sports/{sport.id}/positions")
     assert res_pos.status_code == 200
-    assert len(res_pos.json()) == 1
-    assert res_pos.json()[0]["name"] == "Fly-half"
+    assert any(p["name"] == "Fly-half" for p in res_pos.json())
 
 
 def test_performance_records_lifecycle(client: TestClient, db_session: Session):

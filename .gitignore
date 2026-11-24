@@ -1,5 +1,7 @@
-# Logs
-logs
+# Playwright Test Artifacts
+test-results/
+e2e-report.json
+
 *.log
 npm-debug.log*
 yarn-debug.log*
