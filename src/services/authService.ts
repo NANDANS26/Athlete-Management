@@ -4,7 +4,7 @@ export interface RegisterPayload {
   email: string;
   password: string;
   full_name: string;
-  role: 'athlete' | 'recruiter' | 'coach' | 'admin';
+  role: 'athlete' | 'recruiter';
 }
 
 export interface LoginPayload {
@@ -22,7 +22,8 @@ export const authService = {
   async login(payload: LoginPayload): Promise<AuthTokensResponse> {
     const data = await apiClient.post<AuthTokensResponse>('/auth/login', payload);
     if (data?.access_token) {
-      apiClient.setTokens(data.access_token, data.refresh_token);
+      // Store access token strictly in memory
+      apiClient.setAccessToken(data.access_token);
       try {
         const user = await this.getCurrentUser();
         localStorage.setItem('cached_user_profile', JSON.stringify(user));
@@ -50,19 +51,30 @@ export const authService = {
 
   async logout(): Promise<void> {
     try {
-      const refreshToken = localStorage.getItem('auth_refresh_token');
-      if (refreshToken) {
-        await apiClient.post('/auth/logout', { refresh_token: refreshToken });
-      }
+      await apiClient.post('/auth/logout');
     } catch (e) {
       console.warn('Logout API call failed:', e);
     } finally {
       localStorage.removeItem('cached_user_profile');
-      apiClient.clearTokens();
+      apiClient.clearSession();
     }
   },
 
   isAuthenticated(): boolean {
-    return !!localStorage.getItem('auth_access_token');
+    // Verified by in-memory access token or presence of user profile
+    return apiClient.hasAccessToken() || !!localStorage.getItem('cached_user_profile');
+  },
+
+  async tryRestoreSession(): Promise<boolean> {
+    try {
+      const token = await apiClient.refreshAccessToken();
+      if (token) {
+        await this.getCurrentUser();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
   },
 };

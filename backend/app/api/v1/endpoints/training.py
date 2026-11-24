@@ -14,6 +14,8 @@ from sqlalchemy import select, desc, func
 from backend.app.database.session import get_db
 from backend.app.database.models.user import User
 from backend.app.database.models.athlete import AthleteProfile
+from backend.app.database.models.recruiter import RecruiterProfile
+from backend.app.database.models.scouting import AthleteRecruiterAccess
 from backend.app.database.models.training import (
     TrainingPlan,
     TrainingPlanDay,
@@ -25,6 +27,27 @@ from backend.app.core.dependencies import get_current_user
 from backend.app.core.exceptions import NotFoundException, ForbiddenException
 
 router = APIRouter(prefix="/training", tags=["Training & Workouts"])
+
+
+def check_training_access(athlete_id: uuid.UUID, current_user: User, db: Session) -> None:
+    profile = db.scalars(select(AthleteProfile).where(AthleteProfile.user_id == current_user.id)).first()
+    if profile and profile.id == athlete_id:
+        return
+
+    recruiter = db.scalars(select(RecruiterProfile).where(RecruiterProfile.user_id == current_user.id)).first()
+    if not recruiter:
+        raise ForbiddenException("Unauthorized: You do not have permission to access this athlete's training data")
+
+    consent = db.scalars(
+        select(AthleteRecruiterAccess).where(
+            AthleteRecruiterAccess.athlete_id == athlete_id,
+            AthleteRecruiterAccess.recruiter_id == recruiter.id,
+            AthleteRecruiterAccess.status == "approved",
+            AthleteRecruiterAccess.expires_at > datetime.now(timezone.utc),
+        )
+    ).first()
+    if not consent or consent.scope not in ("full", "training"):
+        raise ForbiddenException("Consent required: You do not have active approved consent to view this athlete's training data")
 
 
 # --- Schemas ---
@@ -101,6 +124,8 @@ def list_training_plans(
         if not profile:
             return []
         athlete_id = profile.id
+    else:
+        check_training_access(athlete_id, current_user, db)
 
     plans = db.scalars(
         select(TrainingPlan).where(TrainingPlan.athlete_id == athlete_id).order_by(desc(TrainingPlan.created_at))
@@ -130,6 +155,8 @@ def get_training_plan(
     plan = db.get(TrainingPlan, plan_id)
     if not plan:
         raise NotFoundException("Training plan not found")
+
+    check_training_access(plan.athlete_id, current_user, db)
 
     days = db.scalars(
         select(TrainingPlanDay).where(TrainingPlanDay.plan_id == plan.id).order_by(TrainingPlanDay.day_index)

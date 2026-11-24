@@ -155,19 +155,20 @@ def get_latest_health_metrics(
         )
     ).all()
 
-    recovery_score = rec.recovery_score if rec else 85.0
-    resting_hr = rec.resting_hr if rec and rec.resting_hr else (profile.resting_heart_rate or 60)
-    sleep_score = rec.sleep_quality_pct if rec and rec.sleep_quality_pct else 88.0
+    recovery_score = rec.recovery_score if rec else None
+    resting_hr = rec.resting_hr if rec and rec.resting_hr else profile.resting_heart_rate
+    sleep_score = rec.sleep_quality_pct if rec and rec.sleep_quality_pct else None
 
     return {
         "recoveryScore": recovery_score,
         "restingHeartRate": resting_hr,
         "restingHr": resting_hr,
         "sleepScore": sleep_score,
-        "sleepDurationHours": profile.sleep_hours or 7.5,
-        "fatigueScore": int(rec.fatigue_level / 10) if rec and rec.fatigue_level else 2,
+        "sleepDurationHours": profile.sleep_hours,
+        "fatigueScore": int(rec.fatigue_level / 10) if rec and rec.fatigue_level is not None else None,
         "activeInjuriesCount": len(injuries),
-        "lastUpdated": rec.recorded_at.isoformat() if rec else datetime.now(timezone.utc).isoformat(),
+        "lastUpdated": rec.recorded_at.isoformat() if rec else None,
+        "hasTelemetry": rec is not None,
     }
 
 
@@ -212,7 +213,7 @@ def get_athlete_recovery(
 ):
     profile = db.scalars(select(AthleteProfile).where(AthleteProfile.user_id == current_user.id)).first()
     if not profile:
-        return {"recoveryScore": 85, "status": "Optimal", "readiness": "Ready for high intensity"}
+        return {"recoveryScore": None, "status": "No Profile", "readiness": "No profile found", "hasTelemetry": False}
 
     rec = db.scalars(
         select(RecoveryRecord)
@@ -220,7 +221,18 @@ def get_athlete_recovery(
         .order_by(desc(RecoveryRecord.recorded_at))
     ).first()
 
-    score = rec.recovery_score if rec else 85.0
+    if not rec:
+        return {
+            "recoveryScore": None,
+            "status": "No Telemetry",
+            "readiness": "No recovery data recorded. Log or connect a sensor to view readiness.",
+            "restingHeartRate": profile.resting_heart_rate,
+            "sleepScore": None,
+            "recordedDate": None,
+            "hasTelemetry": False,
+        }
+
+    score = rec.recovery_score
     status_str = "Optimal" if score >= 80 else ("Moderate" if score >= 60 else "Sub-optimal")
     readiness = "Ready for competition & heavy load" if score >= 80 else "Light active recovery recommended"
 
@@ -228,9 +240,10 @@ def get_athlete_recovery(
         "recoveryScore": score,
         "status": status_str,
         "readiness": readiness,
-        "restingHeartRate": rec.resting_hr if rec and rec.resting_hr else 58,
-        "sleepScore": rec.sleep_quality_pct if rec and rec.sleep_quality_pct else 85,
-        "recordedDate": rec.recorded_at.isoformat() if rec else None,
+        "restingHeartRate": rec.resting_hr if rec.resting_hr else profile.resting_heart_rate,
+        "sleepScore": rec.sleep_quality_pct,
+        "recordedDate": rec.recorded_at.isoformat(),
+        "hasTelemetry": True,
     }
 
 
@@ -373,11 +386,16 @@ def sync_wearable_connection(
     if not conn:
         raise NotFoundException("Wearable connection not found")
 
+    profile = db.scalars(select(AthleteProfile).where(AthleteProfile.user_id == current_user.id)).first()
+    if not profile or conn.athlete_id != profile.id:
+        raise ForbiddenException("Unauthorized to sync this wearable connection")
+
     conn.last_synced_at = datetime.now(timezone.utc)
     db.commit()
 
     return {
-        "message": f"Successfully synced with {conn.device_type}",
+        "message": f"Connection verified for {conn.device_type}. External provider sync is currently unconfigured (no third-party OAuth credentials configured).",
         "lastSyncedAt": conn.last_synced_at.isoformat(),
-        "syncedRecords": 1,
+        "syncedRecords": 0,
+        "status": "unconfigured_provider",
     }

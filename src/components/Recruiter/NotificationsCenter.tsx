@@ -14,7 +14,7 @@ import {
   FaFileAlt,
   FaHandshake,
 } from 'react-icons/fa';
-import athleteData from '../config/athlete.json'; // Import the JSON data
+import { notificationService } from '../../services/notificationService';
 
 interface Notification {
   id: string;
@@ -37,71 +37,33 @@ const NotificationsCenter = () => {
   const [selectedNotification, setSelectedNotification] = useState<Notification | null>(null);
   const [sport, setSport] = useState<string>('Football'); // Default sport
 
-  // Fetch athlete data and generate notifications
+  // Fetch real notifications from PostgreSQL API
   useEffect(() => {
     const fetchNotifications = async () => {
       try {
-        // Get athletes for the chosen sport
-        const athletesInSport = athleteData[sport as keyof typeof athleteData] || [];
-
-        // Generate mock notifications based on athletes
-        const mockNotifications: Notification[] = athletesInSport.map((athlete, index) => ({
-          id: `athlete-${index + 1}`,
-          type: 'performance', // Default type
-          title: 'Performance Update',
-          message: `${athlete.Name} has shown significant improvement in their performance metrics.`,
-          timestamp: new Date(),
-          read: false,
-          priority: 'medium',
-          athleteName: athlete.Name,
-          athleteAvatar: athlete.Image,
-          data: {
-            metrics: {
-              speed: Math.floor(Math.random() * 100),
-              stamina: Math.floor(Math.random() * 100),
-              accuracy: Math.floor(Math.random() * 100),
-            },
-          },
-        }));
-
-        setNotifications(mockNotifications);
-        setUnreadCount(mockNotifications.filter((n) => !n.read).length);
+        const remote = await notificationService.getNotifications();
+        if (remote && remote.length > 0) {
+          const mapped: Notification[] = remote.map((item) => ({
+            id: item.id,
+            type: 'performance' as const,
+            title: item.title,
+            message: item.message,
+            timestamp: new Date(item.createdAt),
+            read: item.isRead,
+            priority: 'medium',
+          }));
+          setNotifications(mapped);
+          setUnreadCount(mapped.filter((n) => !n.read).length);
+        } else {
+          setNotifications([]);
+          setUnreadCount(0);
+        }
       } catch (error) {
-        console.error('Error fetching notifications:', error);
+        console.warn('Error fetching recruiter notifications:', error);
       }
     };
 
     fetchNotifications();
-
-    // Simulate real-time notifications
-    const interval = setInterval(() => {
-      const athletesInSport = athleteData[sport as keyof typeof athleteData] || [];
-      if (athletesInSport.length > 0) {
-        const randomAthlete = athletesInSport[Math.floor(Math.random() * athletesInSport.length)];
-        const newNotification: Notification = {
-          id: Date.now().toString(),
-          type: 'performance',
-          title: 'Performance Milestone',
-          message: `${randomAthlete.Name} has improved their speed by ${Math.floor(Math.random() * 10)}%!`,
-          timestamp: new Date(),
-          read: false,
-          priority: 'medium',
-          athleteName: randomAthlete.Name,
-          athleteAvatar: randomAthlete.Image,
-          data: {
-            metric: 'speed',
-            improvement: Math.floor(Math.random() * 10),
-            previousValue: Math.floor(Math.random() * 100),
-            newValue: Math.floor(Math.random() * 100),
-          },
-        };
-
-        setNotifications((prev) => [newNotification, ...prev]);
-        setUnreadCount((prev) => prev + 1);
-      }
-    }, 30000); // New notification every 30 seconds
-
-    return () => clearInterval(interval);
   }, [sport]);
 
   const getTypeIcon = (type: string) => {

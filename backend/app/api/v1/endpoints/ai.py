@@ -49,10 +49,13 @@ def get_athlete_ai_insights(
     profile = db.scalars(select(AthleteProfile).where(AthleteProfile.user_id == current_user.id)).first()
     if not profile:
         return {
-            "injuryRisk": "Low",
-            "riskColor": "emerald",
-            "fatigueIndex": 2.5,
-            "readinessScore": 88,
+            "injuryRisk": "Unknown",
+            "riskColor": "gray",
+            "readinessScore": None,
+            "hasTelemetry": False,
+            "modelType": "rule_based_heuristic",
+            "isTrainedModel": False,
+            "disclaimer": "Heuristic assessment based on current recovery logs. Custom predictive ML models are scheduled for Phase 4.",
             "recommendations": [],
         }
 
@@ -80,28 +83,36 @@ def get_athlete_ai_insights(
         .limit(5)
     ).all()
 
-    recovery_val = rec.recovery_score if rec else 85.0
-    sleep_val = profile.sleep_hours or 7.5
+    recovery_val = rec.recovery_score if rec else None
+    sleep_val = profile.sleep_hours
 
-    if injuries or recovery_val < 50:
+    if injuries or (recovery_val is not None and recovery_val < 50):
         injury_risk = "High"
         risk_color = "red"
-        advice = "Active physical limitations detected. Schedule a formal physiotherapist check-in before maximal loading."
-    elif recovery_val < 70 or sleep_val < 6.5:
+        advice = "Active physical limitations or low recovery detected. Schedule a formal physiotherapist check-in before maximal loading."
+    elif (recovery_val is not None and recovery_val < 70) or (sleep_val is not None and sleep_val < 6.5):
         injury_risk = "Moderate"
         risk_color = "amber"
         advice = "Elevated systemic fatigue observed from recent sleep and recovery logs. Incorporate active recovery and deload sets."
-    else:
+    elif recovery_val is not None:
         injury_risk = "Low"
         risk_color = "emerald"
         advice = "Physiological markers indicate optimal readiness for competition and high-intensity threshold workouts."
+    else:
+        injury_risk = "Low (Baseline)"
+        risk_color = "emerald"
+        advice = "No recent recovery telemetry logged. Default baseline load guidelines apply."
 
     return {
         "injuryRisk": injury_risk,
         "riskColor": risk_color,
-        "readinessScore": round(recovery_val, 1),
+        "readinessScore": round(recovery_val, 1) if recovery_val is not None else None,
         "sleepDurationHours": sleep_val,
         "primaryAdvice": advice,
+        "hasTelemetry": rec is not None,
+        "modelType": "rule_based_heuristic",
+        "isTrainedModel": False,
+        "disclaimer": "Heuristic assessment based on current recovery logs. Custom predictive ML models are scheduled for Phase 4.",
         "recommendations": [
             {
                 "id": str(r.id),

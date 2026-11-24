@@ -1,8 +1,8 @@
 /**
- * Athlete Management Platform - Future-Ready API Client
+ * Athlete Management Platform - Secure API Client
  * Type-safe HTTP abstraction for communication with the Python FastAPI backend.
- * Provides Bearer token interception, request correlation, and standardized responses.
- * (Preserves existing frontend code without breaking Firebase components).
+ * Enforces In-Memory Access Token Storage, HttpOnly Cookie Sessions, CSRF Protection,
+ * and concurrent request refresh locking (Zero LocalStorage Token Exposure).
  */
 
 export interface ApiResponse<T = any> {
@@ -31,7 +31,7 @@ export interface UserProfileResponse {
 
 export interface AuthTokensResponse {
   access_token: string;
-  refresh_token: string;
+  refresh_token?: string;
   token_type: string;
   expires_in: number;
 }
@@ -40,26 +40,91 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000
 
 class ApiClient {
   private baseUrl: string;
+  // Secure: Access token held strictly in memory - NEVER in localStorage
+  private inMemoryAccessToken: string | null = null;
+  // Mutex promise to handle concurrent API requests during token refresh
+  private refreshPromise: Promise<string | null> | null = null;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
+    // Sanitize any legacy tokens lingering in localStorage from previous versions
+    try {
+      localStorage.removeItem('auth_access_token');
+      localStorage.removeItem('auth_refresh_token');
+    } catch {
+      // Ignore if localStorage unavailable
+    }
   }
 
-  private getStoredToken(): string | null {
-    return localStorage.getItem('auth_access_token');
+  public setAccessToken(token: string | null): void {
+    this.inMemoryAccessToken = token;
   }
 
-  public setTokens(accessToken: string, refreshToken: string): void {
-    localStorage.setItem('auth_access_token', accessToken);
-    localStorage.setItem('auth_refresh_token', refreshToken);
+  public getAccessToken(): string | null {
+    return this.inMemoryAccessToken;
   }
 
-  public clearTokens(): void {
-    localStorage.removeItem('auth_access_token');
-    localStorage.removeItem('auth_refresh_token');
+  public hasAccessToken(): boolean {
+    return !!this.inMemoryAccessToken;
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  public clearSession(): void {
+    this.inMemoryAccessToken = null;
+    this.refreshPromise = null;
+  }
+
+  private getCookie(name: string): string | null {
+    if (typeof document === 'undefined') return null;
+    const value = `; ${document.cookie}`;
+    const parts = value.split(`; ${name}=`);
+    if (parts.length === 2) {
+      return parts.pop()?.split(';').shift() || null;
+    }
+    return null;
+  }
+
+  public async refreshAccessToken(): Promise<string | null> {
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+
+    this.refreshPromise = (async () => {
+      try {
+        const csrfToken = this.getCookie('csrf_token');
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (csrfToken) {
+          headers['X-CSRF-Token'] = csrfToken;
+        }
+
+        const res = await fetch(`${this.baseUrl}/auth/refresh`, {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+          body: JSON.stringify({}),
+        });
+
+        if (!res.ok) {
+          this.inMemoryAccessToken = null;
+          return null;
+        }
+
+        const data: AuthTokensResponse = await res.json();
+        this.inMemoryAccessToken = data.access_token;
+        return data.access_token;
+      } catch {
+        this.inMemoryAccessToken = null;
+        return null;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+
+    return this.refreshPromise;
+  }
+
+  public async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const url = `${this.baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
     const headers = new Headers(options.headers || {});
 
@@ -67,15 +132,36 @@ class ApiClient {
       headers.set('Content-Type', 'application/json');
     }
 
-    const token = this.getStoredToken();
-    if (token && !headers.has('Authorization')) {
-      headers.set('Authorization', `Bearer ${token}`);
+    // Attach in-memory access token if available
+    if (this.inMemoryAccessToken && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${this.inMemoryAccessToken}`);
     }
 
-    const response = await fetch(url, {
+    // Attach CSRF token if cookie is present
+    const csrfToken = this.getCookie('csrf_token');
+    if (csrfToken && !headers.has('X-CSRF-Token')) {
+      headers.set('X-CSRF-Token', csrfToken);
+    }
+
+    let response = await fetch(url, {
       ...options,
+      credentials: 'include', // Automatically send and receive HttpOnly cookies
       headers,
     });
+
+    // Handle 401 Unauthorized with automatic refresh token rotation
+    if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/refresh')) {
+      const newToken = await this.refreshAccessToken();
+      if (newToken) {
+        // Retry original request with newly issued in-memory access token
+        headers.set('Authorization', `Bearer ${newToken}`);
+        response = await fetch(url, {
+          ...options,
+          credentials: 'include',
+          headers,
+        });
+      }
+    }
 
     const contentType = response.headers.get('content-type');
     let data: any = null;

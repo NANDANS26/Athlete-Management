@@ -14,11 +14,35 @@ from sqlalchemy import select, desc, func
 from backend.app.database.session import get_db
 from backend.app.database.models.user import User
 from backend.app.database.models.athlete import AthleteProfile
+from backend.app.database.models.recruiter import RecruiterProfile
+from backend.app.database.models.scouting import AthleteRecruiterAccess
 from backend.app.database.models.performance import PerformanceTest, PerformanceRecord, PerformanceBenchmark
 from backend.app.core.dependencies import get_current_user
 from backend.app.core.exceptions import NotFoundException, ForbiddenException
 
 router = APIRouter(prefix="/performance", tags=["Performance Tracking"])
+
+
+def check_athlete_access(athlete_id: uuid.UUID, current_user: User, db: Session) -> None:
+    """Verifies that the current user owns the athlete profile or has active recruiter consent."""
+    profile = db.scalars(select(AthleteProfile).where(AthleteProfile.user_id == current_user.id)).first()
+    if profile and profile.id == athlete_id:
+        return
+
+    recruiter = db.scalars(select(RecruiterProfile).where(RecruiterProfile.user_id == current_user.id)).first()
+    if not recruiter:
+        raise ForbiddenException("Unauthorized: You do not have permission to access this athlete's performance data")
+
+    consent = db.scalars(
+        select(AthleteRecruiterAccess).where(
+            AthleteRecruiterAccess.athlete_id == athlete_id,
+            AthleteRecruiterAccess.recruiter_id == recruiter.id,
+            AthleteRecruiterAccess.status == "approved",
+            AthleteRecruiterAccess.expires_at > datetime.now(timezone.utc),
+        )
+    ).first()
+    if not consent or consent.scope not in ("full", "performance"):
+        raise ForbiddenException("Consent required: You do not have active approved consent to view this athlete's performance data")
 
 
 # --- Schemas ---
@@ -112,6 +136,8 @@ def list_performance_records(
         if not profile:
             return []
         athlete_id = profile.id
+    else:
+        check_athlete_access(athlete_id, current_user, db)
 
     query = select(PerformanceRecord).where(PerformanceRecord.athlete_id == athlete_id)
 
@@ -149,6 +175,8 @@ def get_performance_record(
     rec = db.get(PerformanceRecord, record_id)
     if not rec:
         raise NotFoundException("Performance record not found")
+
+    check_athlete_access(rec.athlete_id, current_user, db)
 
     return PerformanceRecordOut(
         id=rec.id,
@@ -233,6 +261,8 @@ def get_performance_summary(
         if not profile:
             return {"tests": [], "recentRecords": [], "totalRecords": 0}
         athlete_id = profile.id
+    else:
+        check_athlete_access(athlete_id, current_user, db)
 
     all_records = db.scalars(
         select(PerformanceRecord)
@@ -290,6 +320,8 @@ def get_performance_progress(
         if not profile:
             return {"timeline": []}
         athlete_id = profile.id
+    else:
+        check_athlete_access(athlete_id, current_user, db)
 
     records = db.scalars(
         select(PerformanceRecord)

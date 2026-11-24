@@ -25,7 +25,7 @@ class UserLoginRequest(BaseModel):
 
 
 class RefreshTokenRequest(BaseModel):
-    refresh_token: str = Field(..., description="Valid JWT refresh token")
+    refresh_token: Optional[str] = Field(default=None, description="Valid JWT refresh token (optional if provided via HttpOnly cookie)")
 
 
 class TokenResponse(BaseModel):

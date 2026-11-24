@@ -63,7 +63,7 @@ const WearableSync = () => {
   } = useWearableStore();
 
   // Store health metrics in PostgreSQL Backend
-  const storeHealthMetricsInFirebase = async (metrics: HealthMetrics) => {
+  const storeHealthMetricsInBackend = async (metrics: HealthMetrics) => {
     try {
       await healthService.recordRecovery({
         recovery_score: metrics.sleep > 7 ? 88 : 72,
@@ -97,7 +97,7 @@ const WearableSync = () => {
     const unsubscribe = subscribeToHealthMetrics(userId, (metrics) => {
       updateHealthMetrics(metrics);
       setHealthData(prev => [...prev, metrics].slice(-30));
-      storeHealthMetricsInFirebase(metrics);
+      storeHealthMetricsInBackend(metrics);
     });
 
     return () => unsubscribe();
@@ -116,7 +116,7 @@ const WearableSync = () => {
 
       updateHealthMetrics(newMetrics);
       setHealthData(prev => [...prev, newMetrics].slice(-30));
-      await storeHealthMetricsInFirebase(newMetrics);
+      await storeHealthMetricsInBackend(newMetrics);
     } catch (error) {
       console.error('Error fetching Google Fit data:', error);
     }

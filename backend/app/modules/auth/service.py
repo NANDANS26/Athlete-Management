@@ -147,8 +147,29 @@ class AuthService:
         # Verify refresh session exists in database
         token_digest = hash_token(req.refresh_token)
         session = self.repo.get_refresh_session(token_digest)
-        if not session or not session.is_active:
-            raise UnauthorizedException("Refresh session has expired or been revoked")
+        if not session:
+            raise UnauthorizedException("Refresh session not found")
+
+        # Detect refresh token reuse: if session was already revoked, an adversary or stale client is attempting reuse!
+        if session.revoked_at is not None:
+            # Critical security protection: revoke all active sessions for this user immediately
+            self.repo.revoke_all_user_sessions(user_id)
+            self.repo.create_audit_log(
+                actor_user_id=user_id,
+                action="SECURITY_ALARM_REFRESH_TOKEN_REUSE",
+                resource_type="SESSION",
+                resource_id=str(session.id),
+                metadata={
+                    "reason": "Attempted reuse of already-revoked refresh token",
+                    "revoked_at": session.revoked_at.isoformat(),
+                },
+                ip_address=ip_address,
+            )
+            self.db.commit()
+            raise UnauthorizedException("Security violation: Refresh token reuse detected. All sessions have been revoked.")
+
+        if not session.is_active:
+            raise UnauthorizedException("Refresh session has expired")
 
         user = self.repo.get_user_by_id(user_id)
         if not user or not user.is_active:

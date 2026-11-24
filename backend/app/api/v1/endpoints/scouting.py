@@ -270,6 +270,10 @@ def get_shortlist_detail(
     if not s:
         raise NotFoundException("Shortlist not found")
 
+    recruiter = db.scalars(select(RecruiterProfile).where(RecruiterProfile.user_id == current_user.id)).first()
+    if not recruiter or s.recruiter_id != recruiter.id:
+        raise ForbiddenException("Unauthorized: You do not own this shortlist")
+
     items = db.execute(
         select(ScoutingShortlistItem, AthleteProfile, User.full_name)
         .join(AthleteProfile, ScoutingShortlistItem.athlete_id == AthleteProfile.id)
@@ -309,6 +313,10 @@ def add_athlete_to_shortlist(
     if not s:
         raise NotFoundException("Shortlist not found")
 
+    recruiter = db.scalars(select(RecruiterProfile).where(RecruiterProfile.user_id == current_user.id)).first()
+    if not recruiter or s.recruiter_id != recruiter.id:
+        raise ForbiddenException("Unauthorized: You do not own this shortlist")
+
     existing = db.scalars(
         select(ScoutingShortlistItem).where(
             ScoutingShortlistItem.shortlist_id == shortlist_id,
@@ -338,6 +346,14 @@ def remove_athlete_from_shortlist(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    s = db.get(ScoutingShortlist, shortlist_id)
+    if not s:
+        raise NotFoundException("Shortlist not found")
+
+    recruiter = db.scalars(select(RecruiterProfile).where(RecruiterProfile.user_id == current_user.id)).first()
+    if not recruiter or s.recruiter_id != recruiter.id:
+        raise ForbiddenException("Unauthorized: You do not own this shortlist")
+
     item = db.scalars(
         select(ScoutingShortlistItem).where(
             ScoutingShortlistItem.shortlist_id == shortlist_id,
