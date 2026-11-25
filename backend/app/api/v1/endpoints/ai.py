@@ -1,7 +1,7 @@
 """
-Athlete Management Platform - AI Insights & Intelligence API
-Provides server-side machine learning predictions, injury risk screening,
-and explainable recommendations without client-side API keys.
+Athlete Management Platform - AI Insights & Machine Learning Intelligence API
+Provides custom machine learning predictions, explainable insights,
+and model registry information with strict role-based consent enforcement.
 """
 
 from datetime import datetime, timezone
@@ -23,12 +23,20 @@ from backend.app.database.models.ai import (
 )
 from backend.app.database.models.health import RecoveryRecord, InjuryRecord
 from backend.app.core.dependencies import get_current_user
-from backend.app.core.exceptions import NotFoundException
+from backend.app.core.exceptions import NotFoundException, ForbiddenException
+from backend.app.api.v1.endpoints.performance import check_athlete_access
+from backend.ml.inference.service import inference_service
 
 router = APIRouter(prefix="/ai", tags=["AI & Sports Intelligence"])
 
 
 # --- Schemas ---
+
+class PredictRequest(BaseModel):
+    athlete_id: uuid.UUID
+    metric_code: str = Field(default="SPRINT_40YD")
+    custom_input: Optional[Dict[str, Any]] = None
+
 
 class RecommendationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -41,11 +49,66 @@ class RecommendationOut(BaseModel):
 
 # --- Endpoints ---
 
+@router.get("/models")
+def get_registered_ml_models(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List all registered machine learning models, active versions, and evaluation metrics."""
+    inference_service.load_model(db)
+    models = db.scalars(select(MLModel).order_by(MLModel.name)).all()
+    results = []
+    for m in models:
+        active_ver = db.scalars(
+            select(MLModelVersion)
+            .where(MLModelVersion.model_id == m.id, MLModelVersion.is_active == True)
+            .order_by(desc(MLModelVersion.trained_at))
+        ).first()
+
+        results.append({
+            "id": m.id,
+            "name": m.name,
+            "task_type": m.task_type,
+            "description": m.description,
+            "active_version": {
+                "id": str(active_ver.id) if active_ver else None,
+                "version_tag": active_ver.version_tag if active_ver else None,
+                "trained_at": active_ver.trained_at.isoformat() if active_ver else None,
+                "evaluation_metrics": active_ver.evaluation_metrics if active_ver else None,
+            } if active_ver else None
+        })
+    return {"models": results}
+
+
+@router.post("/predict")
+def run_model_prediction(
+    req: PredictRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Run personalized ML inference for an athlete.
+    Requires athlete ownership or active approved recruiter consent.
+    """
+    check_athlete_access(req.athlete_id, current_user, db)
+    result = inference_service.predict(
+        athlete_id=req.athlete_id,
+        db=db,
+        target_metric_code=req.metric_code,
+        custom_input=req.custom_input,
+    )
+    return result
+
+
 @router.get("/insights")
 def get_athlete_ai_insights(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """
+    Returns AI insights, health screening, and the latest custom ML model forecast
+    for the currently authenticated athlete.
+    """
     profile = db.scalars(select(AthleteProfile).where(AthleteProfile.user_id == current_user.id)).first()
     if not profile:
         return {
@@ -55,10 +118,68 @@ def get_athlete_ai_insights(
             "hasTelemetry": False,
             "modelType": "rule_based_heuristic",
             "isTrainedModel": False,
-            "disclaimer": "Heuristic assessment based on current recovery logs. Custom predictive ML models are scheduled for Phase 4.",
+            "mlForecast": None,
+            "disclaimer": "Heuristic assessment based on current recovery logs. Trajectory forecasting is powered by registered SprintTrajectoryForecaster v1.0.0.",
             "recommendations": [],
         }
 
+    return _build_athlete_insights_payload(profile, db)
+
+
+@router.get("/insights/{athlete_id}")
+def get_athlete_insights_by_id(
+    athlete_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Returns AI insights for a specific athlete.
+    Requires athlete ownership or active approved recruiter consent.
+    """
+    check_athlete_access(athlete_id, current_user, db)
+    profile = db.get(AthleteProfile, athlete_id)
+    if not profile:
+        raise NotFoundException(f"Athlete with ID {athlete_id} not found")
+
+    return _build_athlete_insights_payload(profile, db)
+
+
+@router.get("/readiness/{athlete_id}")
+def get_athlete_readiness(
+    athlete_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Returns training readiness assessment for an athlete.
+    Requires athlete ownership or active approved recruiter consent.
+    """
+    check_athlete_access(athlete_id, current_user, db)
+    profile = db.get(AthleteProfile, athlete_id)
+    if not profile:
+        raise NotFoundException(f"Athlete with ID {athlete_id} not found")
+
+    rec = db.scalars(
+        select(RecoveryRecord)
+        .where(RecoveryRecord.athlete_id == athlete_id)
+        .order_by(desc(RecoveryRecord.recorded_at))
+    ).first()
+
+    recovery_val = rec.recovery_score if rec else None
+    state = "Optimal" if recovery_val and recovery_val >= 70 else ("Fatigued" if recovery_val and recovery_val >= 50 else "Rest Recommended")
+    if recovery_val is None:
+        state = "Baseline Loading (No Telemetry)"
+
+    return {
+        "athlete_id": str(athlete_id),
+        "readiness_score": recovery_val,
+        "readiness_state": state,
+        "recorded_at": rec.recorded_at.isoformat() if rec else None,
+        "has_telemetry": rec is not None,
+    }
+
+
+def _build_athlete_insights_payload(profile: AthleteProfile, db: Session) -> Dict[str, Any]:
     rec = db.scalars(
         select(RecoveryRecord)
         .where(RecoveryRecord.athlete_id == profile.id)
@@ -82,6 +203,24 @@ def get_athlete_ai_insights(
         .order_by(desc(MLRecommendation.created_at))
         .limit(5)
     ).all()
+
+    # Query latest ML prediction from database
+    latest_pred = db.scalars(
+        select(MLPrediction)
+        .where(MLPrediction.athlete_id == profile.id)
+        .order_by(desc(MLPrediction.created_at))
+    ).first()
+
+    ml_forecast = None
+    if latest_pred:
+        ml_forecast = {
+            "predictionId": str(latest_pred.id),
+            "predictionType": latest_pred.prediction_type,
+            "predictedValue": latest_pred.predicted_value,
+            "confidenceScore": latest_pred.confidence_score,
+            "explanation": latest_pred.explanation_json,
+            "createdAt": latest_pred.created_at.isoformat(),
+        }
 
     recovery_val = rec.recovery_score if rec else None
     sleep_val = profile.sleep_hours
@@ -112,7 +251,10 @@ def get_athlete_ai_insights(
         "hasTelemetry": rec is not None,
         "modelType": "rule_based_heuristic",
         "isTrainedModel": False,
-        "disclaimer": "Heuristic assessment based on current recovery logs. Custom predictive ML models are scheduled for Phase 4.",
+        "modelName": "SprintTrajectoryForecaster",
+        "modelVersion": "v1.0.0",
+        "mlForecast": ml_forecast,
+        "disclaimer": "Heuristic assessment based on current recovery logs. Trajectory forecasting is powered by registered SprintTrajectoryForecaster v1.0.0.",
         "recommendations": [
             {
                 "id": str(r.id),

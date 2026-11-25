@@ -1,0 +1,74 @@
+{
+  "dataset_name": "DS-01-ATH-SPRINT-COMBINE",
+  "version": "1.0.0",
+  "raw_file_path": "backend/ml/data/raw/open_athletics_combine_longitudinal.csv",
+  "raw_file_sha256": "168e7722e7a3da27ce51ec7a3f4e0b622b098accf8e93609661bfac0ca6ace9e",
+  "ingested_at": "2026-11-25T17:01:45.413713+00:00",
+  "total_raw_rows": 1499,
+  "valid_rows": 1496,
+  "rejected_rows": 3,
+  "acceptance_rate_pct": 99.8,
+  "error_count": 3,
+  "errors_sample": [
+    {
+      "row_index": 1496,
+      "data": {
+        "athlete_uuid": "ath_err_0001",
+        "sport": "Football",
+        "position": "Wide Receiver",
+        "gender": "M",
+        "age": "21.0",
+        "height_cm": "180.0",
+        "weight_kg": "85.0",
+        "metric_code": "SPRINT_40YD",
+        "metric_value": "2.1",
+        "unit": "s",
+        "trial_sequence": "1",
+        "test_date": "2024-01-01 10:00:00",
+        "days_rest": "3",
+        "source": "open_benchmark_dataset_v1"
+      },
+      "reason": "1 validation error for RawPerformanceRecord\n  Value error, Metric value 2.1 for SPRINT_40YD is outside physiological bounds [4.0, 10.0] [type=value_error, input_value={'athlete_uuid': 'ath_err...n_benchmark_dataset_v1'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.7/v/value_error"
+    },
+    {
+      "row_index": 1497,
+      "data": {
+        "athlete_uuid": "ath_err_0002",
+        "sport": "Track & Field",
+        "position": "Sprinter",
+        "gender": "M",
+        "age": "12.0",
+        "height_cm": "175.0",
+        "weight_kg": "65.0",
+        "metric_code": "SPRINT_40YD",
+        "metric_value": "4.55",
+        "unit": "s",
+        "trial_sequence": "1",
+        "test_date": "2024-01-02 10:00:00",
+        "days_rest": "3",
+        "source": "open_benchmark_dataset_v1"
+      },
+      "reason": "1 validation error for RawPerformanceRecord\nage\n  Input should be greater than or equal to 14 [type=greater_than_equal, input_value=12.0, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.7/v/greater_than_equal"
+    },
+    {
+      "row_index": 1498,
+      "data": {
+        "athlete_uuid": "ath_err_0003",
+        "sport": "Soccer",
+        "position": "Winger",
+        "gender": "M",
+        "age": "22.0",
+        "height_cm": "310.0",
+        "weight_kg": "75.0",
+        "metric_code": "SPRINT_40YD",
+        "metric_value": "4.6",
+        "unit": "s",
+        "trial_sequence": "1",
+        "test_date": "2024-01-03 10:00:00",
+        "days_rest": "3",
+        "source": "open_benchmark_dataset_v1"
+      },
+      "reason": "1 validation error for RawPerformanceRecord\nheight_cm\n  Input should be less than or equal to 250 [type=less_than_equal, input_value=310.0, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.7/v/less_than_equal"
+    }
+  ]
+}
