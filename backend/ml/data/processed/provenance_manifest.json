@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "raw_file_path": "backend/ml/data/raw/open_athletics_combine_longitudinal.csv",
   "raw_file_sha256": "168e7722e7a3da27ce51ec7a3f4e0b622b098accf8e93609661bfac0ca6ace9e",
-  "ingested_at": "2026-11-25T17:01:45.413713+00:00",
+  "ingested_at": "2026-11-25T17:26:43.043477+00:00",
   "total_raw_rows": 1499,
   "valid_rows": 1496,
   "rejected_rows": 3,
