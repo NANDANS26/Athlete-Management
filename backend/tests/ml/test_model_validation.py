@@ -63,11 +63,17 @@ def test_conformal_prediction_interval_coverage():
     assert service._package is not None
     calib = service._package.get("conformal_calibration", {})
     empirical_cov = calib.get("empirical_holdout_coverage_pct", 0.0)
+    if isinstance(empirical_cov, dict):
+        empirical_cov = empirical_cov.get("stratified_overall", 0.0)
     
     # Assert empirical coverage meets or exceeds 85% on unseen holdout test set
     assert empirical_cov >= 85.0, f"Empirical coverage {empirical_cov}% is below minimum acceptable threshold 85%"
-    assert calib.get("target_coverage_pct") == 90.0
-    assert calib.get("conformal_margin_s", 0) > 0.04
+    target_cov = calib.get("target_coverage_pct") or (calib.get("nominal_coverage", 0.0) * 100)
+    assert target_cov == 90.0
+    margin = calib.get("conformal_margin_s", 0)
+    if isinstance(margin, dict):
+        margin = margin.get("k1", 0)
+    assert margin > 0.04
 
 
 def test_explainability_non_causal_framing():

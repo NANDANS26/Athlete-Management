@@ -213,12 +213,20 @@ def _build_athlete_insights_payload(profile: AthleteProfile, db: Session) -> Dic
 
     ml_forecast = None
     if latest_pred:
+        exp = latest_pred.explanation_json or {}
         ml_forecast = {
             "predictionId": str(latest_pred.id),
             "predictionType": latest_pred.prediction_type,
             "predictedValue": latest_pred.predicted_value,
             "confidenceScore": latest_pred.confidence_score,
-            "explanation": latest_pred.explanation_json,
+            "confidenceInterval": exp.get("confidence_interval_90"),
+            "conformalMarginS": exp.get("conformal_margin_s"),
+            "nominalCoverage": exp.get("nominal_coverage", 0.90),
+            "predictionStrategy": exp.get("prediction_strategy", "cold_start_demographic_tree"),
+            "calibrationMethod": exp.get("calibration_method", "split_conformal_stratified"),
+            "trialSequence": exp.get("trial_sequence", 1),
+            "experimentalDesignation": "EXPERIMENTAL_BENCHMARK_PROTOTYPE",
+            "explanation": exp,
             "createdAt": latest_pred.created_at.isoformat(),
         }
 
@@ -252,9 +260,10 @@ def _build_athlete_insights_payload(profile: AthleteProfile, db: Session) -> Dic
         "modelType": "rule_based_heuristic",
         "isTrainedModel": False,
         "modelName": "SprintTrajectoryForecaster",
-        "modelVersion": "v1.0.0",
+        "modelVersion": inference_service._version_tag,
+        "experimentalDesignation": "EXPERIMENTAL_BENCHMARK_PROTOTYPE",
         "mlForecast": ml_forecast,
-        "disclaimer": "Heuristic assessment based on current recovery logs. Trajectory forecasting is powered by registered SprintTrajectoryForecaster v1.0.0.",
+        "disclaimer": "Heuristic assessment based on current recovery logs. Trajectory forecasting is powered by registered SprintTrajectoryForecaster.",
         "recommendations": [
             {
                 "id": str(r.id),

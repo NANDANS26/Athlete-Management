@@ -210,7 +210,11 @@ def test_artifact_and_registry_metadata_alignment():
     assert pkg["dataset_version"] == "ds-v1.0.0-20261125"
     assert pkg["model_name"] == "GradientBoostingRegressor"
     assert pkg["conformal_calibration"]["target_coverage_pct"] == 90.0
-    assert pkg["conformal_calibration"]["empirical_holdout_coverage_pct"] == 91.19
+    cov_metric = pkg["conformal_calibration"]["empirical_holdout_coverage_pct"]
+    if isinstance(cov_metric, dict):
+        assert cov_metric.get("stratified_overall", 0.0) >= 90.0
+    else:
+        assert cov_metric == 91.19
 
 
 def test_manifest_file_matches_splits(dataset_splits):

@@ -107,36 +107,115 @@ def run_training_pipeline() -> Dict[str, Any]:
     champion_val_preds = y_pred_val_gb
     print(f"\n[SELECTION] Champion selected based on validation performance: {champion_name}")
 
-    # 5. Split Conformal Prediction Calibration on VALIDATION Partition
+    # 5. Multi-Objective Split Conformal Prediction Calibration on VALIDATION Partition
     print("\n--- Calibrating Split Conformal Prediction Intervals ---")
-    val_residuals = np.abs(y_val.values - champion_val_preds)
-    alpha = 0.10  # 90% target coverage
-    n_val = len(val_residuals)
-    q_level = min(1.0, np.ceil((n_val + 1) * (1 - alpha)) / n_val)
-    q_conformal = float(np.quantile(val_residuals, q_level))
-    print(f"Validation sample size: {n_val}, Conformal calibration margin (90%): +/- {q_conformal:.4f}s")
+    alpha = 0.10  # 90% target nominal coverage
+
+    df_val_eval = df_val.copy()
+    df_val_eval["pred_tree"] = y_pred_val_gb
+    df_val_eval["pred_dual"] = np.where(
+        df_val_eval["trial_sequence"] == 1,
+        df_val_eval["pred_tree"],
+        df_val_eval["prior_metric_value"]
+    )
+    df_val_eval["res_dual"] = np.abs(y_val.values - df_val_eval["pred_dual"])
+
+    # Objective A: k=1 Cold-Start Tree Nonconformity
+    res_val_k1 = df_val_eval[df_val_eval["trial_sequence"] == 1]["res_dual"].values
+    n_k1 = len(res_val_k1)
+    q_level_k1 = min(1.0, np.ceil((n_k1 + 1) * (1 - alpha)) / n_k1)
+    q_k1 = float(np.quantile(res_val_k1, q_level_k1))
+
+    # Objective B: k>=2 Repeat Persistence Nonconformity
+    res_val_ksub = df_val_eval[df_val_eval["trial_sequence"] > 1]["res_dual"].values
+    n_ksub = len(res_val_ksub)
+    q_level_ksub = min(1.0, np.ceil((n_ksub + 1) * (1 - alpha)) / n_ksub)
+    q_ksub = float(np.quantile(res_val_ksub, q_level_ksub))
+
+    # Objective C: Simultaneous Athlete Trajectory Maximum Nonconformity
+    ath_max_val = df_val_eval.groupby("athlete_uuid")["res_dual"].max().values
+    n_ath = len(ath_max_val)
+    q_level_traj = min(1.0, np.ceil((n_ath + 1) * (1 - alpha)) / n_ath)
+    q_traj = float(np.quantile(ath_max_val, q_level_traj))
+
+    # Pooled legacy tree margin for reference
+    res_val_pooled = np.abs(y_val.values - y_pred_val_gb)
+    n_pool = len(res_val_pooled)
+    q_level_pool = min(1.0, np.ceil((n_pool + 1) * (1 - alpha)) / n_pool)
+    q_pool = float(np.quantile(res_val_pooled, q_level_pool))
+
+    print(f"Validation sample size: {n_pool} rows, {n_ath} athletes")
+    print(f"  [Objective A] Cold-Start (k=1) margin: +/- {q_k1:.4f}s (n={n_k1})")
+    print(f"  [Objective B] Repeat Persistence (k>=2) margin: +/- {q_ksub:.4f}s (n={n_ksub})")
+    print(f"  [Objective C] Trajectory Simultaneous margin: +/- {q_traj:.4f}s (n_aths={n_ath})")
+    print(f"  [Pooled Reference] Pooled margin: +/- {q_pool:.4f}s (n={n_pool})")
 
     # 6. Final Evaluation on Untouched HOLDOUT TEST Partition
     print("\n--- Final Evaluation on Untouched HOLDOUT TEST Partition ---")
-    y_pred_test_gb = gb.predict(X_test)
-    test_metrics_gb = calculate_metrics(y_test.values, y_pred_test_gb)
-    print("Champion Test Metrics (All):", test_metrics_gb)
+    df_test_eval = df_test.copy()
+    df_test_eval["pred_tree"] = gb.predict(X_test)
+    df_test_eval["pred_dual"] = np.where(
+        df_test_eval["trial_sequence"] == 1,
+        df_test_eval["pred_tree"],
+        df_test_eval["prior_metric_value"]
+    )
+    df_test_eval["res_dual"] = np.abs(y_test.values - df_test_eval["pred_dual"])
 
-    # Empirical Conformal Coverage on Test Partition
-    test_covered = (y_test.values >= (y_pred_test_gb - q_conformal)) & (y_test.values <= (y_pred_test_gb + q_conformal))
-    empirical_coverage_pct = round(float(np.mean(test_covered) * 100.0), 2)
-    print(f"Holdout Test Empirical Conformal Coverage: {empirical_coverage_pct}% (Target >= 90.0%)")
+    test_k1 = df_test_eval[df_test_eval["trial_sequence"] == 1]
+    test_ksub = df_test_eval[df_test_eval["trial_sequence"] > 1]
+
+    cov_k1_pct = round(float(np.mean(test_k1["res_dual"] <= q_k1) * 100.0), 2)
+    cov_ksub_pct = round(float(np.mean(test_ksub["res_dual"] <= q_ksub) * 100.0), 2)
+
+    strat_covered = np.where(
+        df_test_eval["trial_sequence"] == 1,
+        df_test_eval["res_dual"] <= q_k1,
+        df_test_eval["res_dual"] <= q_ksub
+    )
+    cov_strat_pct = round(float(np.mean(strat_covered) * 100.0), 2)
+
+    ath_max_test = df_test_eval.groupby("athlete_uuid")["res_dual"].max().values
+    cov_traj_pct = round(float(np.mean(ath_max_test <= q_traj) * 100.0), 2)
+
+    test_metrics_dual = calculate_metrics(y_test.values, df_test_eval["pred_dual"].values)
+    print("Champion Dual-Path Test Metrics:", test_metrics_dual)
+    print(f"Holdout Test Empirical Coverage:")
+    print(f"  Objective A (k=1): {cov_k1_pct}% ({int(np.sum(test_k1['res_dual'] <= q_k1))}/{len(test_k1)})")
+    print(f"  Objective B (k>=2): {cov_ksub_pct}% ({int(np.sum(test_ksub['res_dual'] <= q_ksub))}/{len(test_ksub)})")
+    print(f"  Stratified Overall: {cov_strat_pct}% ({int(np.sum(strat_covered))}/{len(df_test_eval)})")
+    print(f"  Objective C (Trajectory): {cov_traj_pct}% ({int(np.sum(ath_max_test <= q_traj))}/{len(ath_max_test)})")
 
     # Subgroup metrics
-    subgroup_sport = calculate_subgroup_metrics(df_test, "target_metric_value", y_pred_test_gb, "sport")
-    subgroup_gender = calculate_subgroup_metrics(df_test, "target_metric_value", y_pred_test_gb, "gender")
+    subgroup_sport = calculate_subgroup_metrics(df_test, "target_metric_value", df_test_eval["pred_dual"].values, "sport")
+    subgroup_gender = calculate_subgroup_metrics(df_test, "target_metric_value", df_test_eval["pred_dual"].values, "gender")
 
     # 7. Package and Serialize Artifact
+    calibration_dict = {
+        "validation_sample_size": n_pool,
+        "validation_athletes": n_ath,
+        "nominal_coverage": 0.90,
+        "target_coverage_pct": 90.0,
+        "k1_margin_s": q_k1,
+        "ksub_margin_s": q_ksub,
+        "trajectory_margin_s": q_traj,
+        "conformal_margin_s": q_pool,
+        "empirical_holdout_coverage_pct": {
+            "k1": cov_k1_pct,
+            "ksub": cov_ksub_pct,
+            "stratified_overall": cov_strat_pct,
+            "trajectory": cov_traj_pct
+        }
+    }
+
     explainer = AthleticExplainabilityEngine(
         feature_names=fp.feature_names,
         feature_importances=gb.feature_importances_,
-        conformal_margin=q_conformal,
+        conformal_margin=q_pool,
+        k1_margin=q_k1,
+        ksub_margin=q_ksub,
+        trajectory_margin=q_traj,
         coverage_level=0.90,
+        calibration_metadata=calibration_dict
     )
 
     os.makedirs(ARTIFACT_DIR, exist_ok=True)
@@ -147,19 +226,15 @@ def run_training_pipeline() -> Dict[str, Any]:
         "model_name": champion_name,
         "task_type": "regression",
         "metric_code": "SPRINT_40YD",
-        "version_tag": "v1.0.0",
+        "version_tag": "v1.2.0",
         "dataset_version": "ds-v1.0.0-20261125",
+        "training_data_provenance": "open_athletics_combine_synthetic_benchmark",
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "model": gb.model,
         "feature_pipeline": fp,
         "explainer": explainer,
-        "conformal_calibration": {
-            "validation_sample_size": n_val,
-            "conformal_margin_s": q_conformal,
-            "target_coverage_pct": 90.0,
-            "empirical_holdout_coverage_pct": empirical_coverage_pct,
-        },
-        "evaluation_metrics": test_metrics_gb,
+        "conformal_calibration": calibration_dict,
+        "evaluation_metrics": test_metrics_dual,
         "validation_metrics": val_metrics,
         "subgroup_metrics": {
             "sport": subgroup_sport,
@@ -170,6 +245,12 @@ def run_training_pipeline() -> Dict[str, Any]:
     joblib.dump(package, artifact_path)
     print(f"Serialized calibrated model artifact to: {artifact_path}")
 
+    # Calculate SHA-256
+    import hashlib
+    with open(artifact_path, "rb") as f:
+        artifact_sha256 = hashlib.sha256(f.read()).hexdigest()
+    print(f"Artifact SHA-256: {artifact_sha256}")
+
     # 8. Register in PostgreSQL
     print("\nRegistering champion model in PostgreSQL...")
     conn = psycopg2.connect(DB_URL)
@@ -179,7 +260,12 @@ def run_training_pipeline() -> Dict[str, Any]:
     row = cur.fetchone()
     if row:
         model_id = row[0]
-        cur.execute("UPDATE ml_models SET updated_at = NOW() WHERE id = %s;", (model_id,))
+        cur.execute("""
+            UPDATE ml_models 
+            SET description = 'Experimental benchmark prototype trained on synthetic athletic combine data. Not validated for clinical or contract-binding scouting decisions.',
+                updated_at = NOW() 
+            WHERE id = %s;
+        """, (model_id,))
     else:
         cur.execute("""
             INSERT INTO ml_models (name, task_type, description, created_at, updated_at)
@@ -188,7 +274,7 @@ def run_training_pipeline() -> Dict[str, Any]:
         """, (
             "SprintTrajectoryForecaster",
             "regression",
-            "Calibrated gradient boosted sprint trajectory forecaster with split-conformal 90% prediction intervals."
+            "Experimental benchmark prototype trained on synthetic athletic combine data. Not validated for clinical or contract-binding scouting decisions."
         ))
         model_id = cur.fetchone()[0]
 
@@ -202,25 +288,23 @@ def run_training_pipeline() -> Dict[str, Any]:
     """, (
         version_uuid,
         model_id,
-        "v1.0.0",
+        "v1.2.0",
         artifact_path,
         json.dumps({
-            "test_metrics": test_metrics_gb,
+            "test_metrics": test_metrics_dual,
             "validation_metrics": val_metrics,
-            "conformal_calibration": {
-                "conformal_margin_s": q_conformal,
-                "nominal_coverage": 0.90,
-                "empirical_holdout_coverage_pct": empirical_coverage_pct,
-            },
+            "conformal_calibration": calibration_dict,
+            "artifact_sha256": artifact_sha256,
             "subgroups": subgroup_sport,
-            "provenance_notice": "Evaluated on synthetic benchmark series pending empirical study data."
+            "provenance_notice": "Evaluated on synthetic benchmark series pending empirical study data.",
+            "status": "EXPERIMENTAL_BENCHMARK_PROTOTYPE"
         })
     ))
     version_id = cur.fetchone()[0]
     conn.commit()
     conn.close()
 
-    print(f"Registered model_id={model_id}, version_id={version_id} in PostgreSQL.")
+    print(f"Registered model_id={model_id}, version_id={version_id}, version_tag=v1.2.0 in PostgreSQL.")
     return package
 
 

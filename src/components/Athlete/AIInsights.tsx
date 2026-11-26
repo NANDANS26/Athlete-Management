@@ -134,12 +134,22 @@ const AIInsights = ({ athleteData }: AIInsightsProps) => {
             predictedValue: `${res.predicted_value} ${res.unit || 's'}`,
             confidenceScore: res.nominal_coverage || 0.90,
             confidenceInterval: res.confidence_interval || undefined,
+            conformalMarginS: res.conformal_margin_s || undefined,
+            nominalCoverage: res.nominal_coverage || 0.90,
+            predictionStrategy: res.prediction_strategy,
+            calibrationMethod: res.calibration_method,
+            trialSequence: res.trial_sequence,
+            experimentalDesignation: res.experimental_designation,
             explanation: res.explanation,
           });
-          setPredictMessage('Custom ML trajectory forecast updated successfully.');
+          setPredictMessage(
+            res.prediction_strategy === 'cold_start_demographic_tree'
+              ? 'Cold-start demographic forecast generated (Trial 1).'
+              : `Longitudinal persistence forecast updated (Trial ${res.trial_sequence || 2}).`
+          );
         } else {
-        setPredictMessage(res.message || 'Insufficient longitudinal trials for custom ML model forecasting.');
-      }
+          setPredictMessage(res.message || 'Demographic baseline projection active.');
+        }
     } catch (err: any) {
       setPredictMessage(err?.response?.data?.detail || 'Inference request completed.');
     } finally {
@@ -312,14 +322,26 @@ const AIInsights = ({ athleteData }: AIInsightsProps) => {
           <div className="flex items-center gap-3">
             <FaChartLine className="text-primary text-2xl" />
             <div>
-              <h2 className="text-xl font-semibold">Longitudinal Trajectory Forecast (40-Yard Dash)</h2>
-              <p className="text-xs text-gray-400">Personalized performance projection with 90% confidence boundaries</p>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xl font-semibold">Longitudinal Trajectory Forecast (40-Yard Dash)</h2>
+                <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded font-mono uppercase tracking-wider">
+                  Experimental Benchmark Prototype
+                </span>
+              </div>
+              <p className="text-xs text-gray-400">Trained on synthetic combine series • Dual-path task-specific conformal intervals</p>
             </div>
           </div>
           {forecast && (
-            <span className="text-xs bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full font-medium">
-              Conformal Coverage: 90% (Calibrated)
-            </span>
+            <div className="flex flex-col items-end gap-1">
+              <span className="text-xs bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full font-medium">
+                Nominal Coverage: {( (forecast.nominalCoverage || 0.90) * 100 ).toFixed(0)}% (Calibrated)
+              </span>
+              <span className="text-[10px] text-gray-400 font-mono">
+                {forecast.predictionStrategy === 'cold_start_demographic_tree'
+                  ? 'Strategy: Cold-Start Biometric Tree'
+                  : `Strategy: Historical Persistence (Trial ${forecast.trialSequence || 2})`}
+              </span>
+            </div>
           )}
         </div>
 
@@ -330,48 +352,65 @@ const AIInsights = ({ athleteData }: AIInsightsProps) => {
         )}
 
         {forecast ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white/5 p-5 rounded-xl flex flex-col justify-center">
-              <span className="text-gray-400 text-sm mb-1">Projected Next Trial Value</span>
-              <div className="text-4xl font-extrabold text-primary mb-2">
-                {forecast.predictedValue}
-              </div>
-              {forecast.confidenceInterval && (
-                <div className="text-xs text-gray-400">
-                  90% Interval: [{forecast.confidenceInterval[0]}s, {forecast.confidenceInterval[1]}s]
+          <div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-4">
+              <div className="bg-white/5 p-5 rounded-xl flex flex-col justify-center">
+                <span className="text-gray-400 text-sm mb-1">Projected Next Trial Value</span>
+                <div className="text-4xl font-extrabold text-primary mb-2">
+                  {forecast.predictedValue}
                 </div>
-              )}
+                {forecast.confidenceInterval && (
+                  <div className="text-xs text-gray-300">
+                    <span className="font-semibold text-emerald-400">90% Interval:</span> [{forecast.confidenceInterval[0]}s, {forecast.confidenceInterval[1]}s]
+                    {forecast.conformalMarginS && (
+                      <span className="text-gray-400 text-[11px] block mt-0.5">
+                        Margin: ±{forecast.conformalMarginS.toFixed(4)}s ({forecast.calibrationMethod || 'stratified'})
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-white/5 p-5 rounded-xl md:col-span-2">
+                <h3 className="text-sm font-semibold mb-2 text-gray-300">Explainable Feature Contributions</h3>
+                <p className="text-xs text-gray-400 mb-3">
+                  {forecast.explanation?.human_readable_summary || 'Trajectory driven by historical personal marks and biometric baseline.'}
+                </p>
+                {forecast.explanation?.top_drivers && (
+                  <div className="flex flex-wrap gap-2">
+                    {forecast.explanation.top_drivers.map((d: any, idx: number) => (
+                      <span key={idx} className="text-xs bg-white/10 px-2.5 py-1 rounded-md text-gray-300">
+                        {d.feature}: <strong className="text-primary">{(d.importance * 100).toFixed(1)}%</strong>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="bg-white/5 p-5 rounded-xl md:col-span-2">
-              <h3 className="text-sm font-semibold mb-2 text-gray-300">Explainable Feature Contributions</h3>
-              <p className="text-xs text-gray-400 mb-3">
-                {forecast.explanation?.human_readable_summary || 'Trajectory driven by historical personal best and sequential progression.'}
+            {/* Scientific Notice & Legal Disclaimer */}
+            <div className="p-3 rounded-lg bg-black/40 border border-white/5 text-[11px] text-gray-400 leading-relaxed">
+              <p className="mb-1">
+                <strong className="text-amber-400 font-medium">Statistical Frequency Notice:</strong> Nominal 90% coverage denotes a long-run frequentist proportion across comparable trials, not an individualized certainty for this specific athlete.
               </p>
-              {forecast.explanation?.top_drivers && (
-                <div className="flex flex-wrap gap-2">
-                  {forecast.explanation.top_drivers.map((d: any, idx: number) => (
-                    <span key={idx} className="text-xs bg-white/10 px-2.5 py-1 rounded-md text-gray-300">
-                      {d.feature}: <strong className="text-primary">{(d.importance * 100).toFixed(1)}%</strong>
-                    </span>
-                  ))}
-                </div>
-              )}
+              <p>
+                <strong className="text-gray-300 font-medium">Deployment Limitation:</strong> Forecast is generated by an offline benchmark prototype trained on synthetic combine data. Strictly prohibited for clinical medical diagnosis, injury rehabilitation clearance, or binding recruiter contract decisions.
+              </p>
             </div>
           </div>
         ) : (
           <div className="bg-white/5 p-6 rounded-xl text-center">
             <FaInfoCircle className="text-3xl text-gray-400 mx-auto mb-2" />
-            <h3 className="text-lg font-semibold mb-1">Baseline State: Insufficient Longitudinal Data</h3>
+            <h3 className="text-lg font-semibold mb-1">Dual-Path ML Forecasting Available</h3>
             <p className="text-sm text-gray-400 max-w-xl mx-auto mb-4">
-              Custom ML forecasting requires at least 2 verified performance trials for this metric to construct a valid temporal progression model. Default demographic baselines are currently active.
+              Click below to generate an on-demand trajectory forecast. New athletes receive cold-start biometric baseline forecasts, while repeat athletes receive longitudinal persistence projections.
             </p>
             <button
               onClick={handleTriggerPrediction}
               disabled={predictLoading}
-              className="bg-white/10 hover:bg-white/20 text-white text-xs px-4 py-2 rounded-lg font-medium transition-colors"
+              className="bg-primary/20 hover:bg-primary/30 text-primary border border-primary/40 text-xs px-4 py-2 rounded-lg font-medium transition-colors"
             >
-              Check For Updates
+              Generate Forecast
             </button>
           </div>
         )}

@@ -55,6 +55,29 @@ class FeaturePipeline:
         """
         df = df_raw.copy()
         
+        if "athlete_uuid" not in df.columns:
+            df["athlete_uuid"] = "inference_subject"
+        if "trial_sequence" not in df.columns:
+            df["trial_sequence"] = 1
+        if "prior_metric_value" not in df.columns:
+            df["prior_metric_value"] = np.nan
+        if "historical_mean_metric" not in df.columns:
+            df["historical_mean_metric"] = np.nan
+        if "historical_best_metric" not in df.columns:
+            df["historical_best_metric"] = np.nan
+        if "days_since_prior_trial" not in df.columns:
+            df["days_since_prior_trial"] = 0.0
+        if "days_since_first_trial" not in df.columns:
+            df["days_since_first_trial"] = 0.0
+        if "bmi" not in df.columns:
+            if "height_cm" in df.columns and "weight_kg" in df.columns:
+                h_m = df["height_cm"] / 100.0
+                df["bmi"] = (df["weight_kg"] / (h_m * h_m)).round(1)
+            else:
+                df["bmi"] = 24.0
+        if "days_rest" not in df.columns:
+            df["days_rest"] = 7.0
+
         # Sort chronologically within athlete
         df = df.sort_values(by=["athlete_uuid", "trial_sequence"]).reset_index(drop=True)
 
@@ -139,5 +162,5 @@ class FeaturePipeline:
             # Retain only training columns in identical order
             X = X_combined[self.feature_names].copy()
 
-        y = df[TARGET_COL].copy()
+        y = df[TARGET_COL].copy() if TARGET_COL in df.columns else None
         return X, y

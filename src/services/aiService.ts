@@ -6,10 +6,22 @@ export interface MLForecastData {
   predictedValue: string | number;
   confidenceScore?: number;
   confidenceInterval?: [number, number];
+  conformalMarginS?: number;
+  nominalCoverage?: number;
+  predictionStrategy?: string;
+  calibrationMethod?: string;
+  calibrationMode?: string;
+  trialSequence?: number;
+  experimentalDesignation?: string;
   unit?: string;
   explanation?: {
     predicted_value?: number;
     confidence_interval_90?: [number, number];
+    conformal_margin_s?: number;
+    nominal_coverage?: number;
+    calibration_mode?: string;
+    prediction_strategy?: string;
+    trial_sequence?: number;
     top_drivers?: Array<{ feature: string; importance: number; value: any }>;
     human_readable_summary?: string;
     transparency_notice?: string;
@@ -28,6 +40,7 @@ export interface AIInsightsData {
   isTrainedModel?: boolean;
   modelName?: string;
   modelVersion?: string;
+  experimentalDesignation?: string;
   mlForecast?: MLForecastData | null;
   disclaimer?: string;
   recommendations: Array<{
@@ -63,7 +76,14 @@ export interface PredictResponse {
   confidence_score?: number | null;
   nominal_coverage?: number | null;
   conformal_margin_s?: number | null;
+  prediction_strategy?: string;
+  trial_sequence?: number;
+  calibration_method?: string;
+  calibration_mode?: string;
   dataset_version?: string;
+  training_data_provenance?: string;
+  experimental_designation?: string;
+  disclaimer?: string;
   message?: string;
   model_version?: string;
   model_name?: string;
