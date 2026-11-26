@@ -11,6 +11,7 @@ router = APIRouter(prefix="/health", tags=["Health & Diagnostics"])
 
 
 @router.get("", status_code=status.HTTP_200_OK)
+@router.get("/live", status_code=status.HTTP_200_OK)
 def get_liveness():
     """Liveness probe indicating application process is responding."""
     return {

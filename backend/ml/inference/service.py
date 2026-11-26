@@ -6,6 +6,7 @@ explainability generation, and audit logging into PostgreSQL.
 
 import os
 import uuid
+import time
 import joblib
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, Tuple, List
@@ -181,124 +182,180 @@ class InferenceService:
         Execute task-specific dual-path inference with conformal calibration
         and persist prediction audit record in PostgreSQL.
         """
-        self.load_model(db)
+        start_time = time.perf_counter()
+        prediction_strategy = "unknown"
 
-        # 1. Extract features or use custom feature override
-        if custom_input:
-            df_input = pd.DataFrame([custom_input])
-            has_data = True
-            msg = "Custom feature payload supplied."
-        else:
-            df_input, has_data, msg = self.extract_features_for_athlete(athlete_id, db, target_metric_code)
+        try:
+            self.load_model(db)
 
-        if not has_data:
+            # 1. Extract features or use custom feature override
+            if custom_input:
+                df_input = pd.DataFrame([custom_input])
+                has_data = True
+                msg = "Custom feature payload supplied."
+            else:
+                df_input, has_data, msg = self.extract_features_for_athlete(athlete_id, db, target_metric_code)
+
+            if not has_data:
+                try:
+                    from backend.app.core.metrics import ML_INFERENCE_REQUESTS_TOTAL
+                    ML_INFERENCE_REQUESTS_TOTAL.labels(
+                        model_name="SprintTrajectoryForecaster",
+                        model_version=self._version_tag,
+                        prediction_strategy="none",
+                        status="insufficient_data",
+                    ).inc()
+                except Exception:
+                    pass
+
+                return {
+                    "status": "insufficient_data",
+                    "athlete_id": str(athlete_id),
+                    "metric_code": target_metric_code,
+                    "is_prediction_available": False,
+                    "predicted_value": None,
+                    "unit": "s",
+                    "confidence_interval": None,
+                    "message": msg,
+                    "model_version": self._version_tag,
+                    "model_name": "SprintTrajectoryForecaster",
+                    "required_action": "Complete athlete profile biometrics or log verified performance marks."
+                }
+
+            # 2. Prepare X matrix
+            df_feat = self._feature_pipeline.transform_records(df_input)
+            X, _ = self._feature_pipeline.prepare_xy(df_feat, is_training=False)
+
+            # 3. Determine trial sequence and task-specific dual-path strategy
+            prior_val = df_input.get("prior_metric_value", pd.Series([None])).iloc[0]
+            if "trial_sequence" in df_input.columns and not pd.isna(df_input["trial_sequence"].iloc[0]):
+                trial_seq = int(df_input["trial_sequence"].iloc[0])
+            else:
+                trial_seq = 2 if prior_val is not None and not pd.isna(prior_val) else 1
+
+            # Check requested calibration mode (stratified or trajectory)
+            cal_mode = "stratified"
+            if custom_input and custom_input.get("calibration_mode") == "trajectory":
+                cal_mode = "trajectory"
+
+            if prior_val is None or pd.isna(prior_val):
+                # Objective A: Cold-start demographic non-linear tree model
+                prediction_strategy = "cold_start_demographic_tree"
+                raw_pred = float(self._model.predict(X)[0])
+                cal_method = "split_conformal_stratified_cold_start" if cal_mode == "stratified" else "split_conformal_simultaneous_trajectory"
+            else:
+                # Objective B: Repeat trial historical persistence (strictly superior to tree models)
+                prediction_strategy = "historical_persistence_longitudinal"
+                raw_pred = float(prior_val)
+                cal_method = "split_conformal_stratified_persistence" if cal_mode == "stratified" else "split_conformal_simultaneous_trajectory"
+
+            pred_val = round(raw_pred, 2)
+
+            # 4. Explainability & Stratified Conformal Confidence Interval
+            row_series = X.iloc[0]
+            explanation = self._explainer.generate_explanation(
+                predicted_value=pred_val,
+                feature_vector=row_series,
+                metric_code=target_metric_code,
+                trial_sequence=trial_seq,
+                mode=cal_mode,
+                prediction_strategy=prediction_strategy,
+            )
+
+            ci = explanation["confidence_interval_90"]
+            nominal_coverage = explanation.get("nominal_coverage", 0.90)
+            conformal_margin = explanation.get("conformal_margin_s", 0.0300)
+
+            # 5. Persist prediction in PostgreSQL (ml_predictions table ONLY, never performance_metrics)
+            prediction_record = MLPrediction(
+                id=uuid.uuid4(),
+                model_version_id=self._version_id,
+                athlete_id=athlete_id,
+                prediction_type="performance_forecast",
+                predicted_value=f"{pred_val:.2f} s",
+                confidence_score=nominal_coverage,
+                explanation_json=explanation,
+                created_at=datetime.now(timezone.utc),
+            )
+            db.add(prediction_record)
+            db.commit()
+
+            # Record Prometheus metrics for successful inference
+            duration_s = time.perf_counter() - start_time
+            try:
+                from backend.app.core.metrics import (
+                    ML_INFERENCE_REQUESTS_TOTAL,
+                    ML_INFERENCE_DURATION_SECONDS,
+                )
+                ML_INFERENCE_REQUESTS_TOTAL.labels(
+                    model_name="SprintTrajectoryForecaster",
+                    model_version=self._version_tag,
+                    prediction_strategy=prediction_strategy,
+                    status="success",
+                ).inc()
+                ML_INFERENCE_DURATION_SECONDS.labels(
+                    model_name="SprintTrajectoryForecaster",
+                    model_version=self._version_tag,
+                    prediction_strategy=prediction_strategy,
+                ).observe(duration_s)
+            except Exception:
+                pass
+
             return {
-                "status": "insufficient_data",
+                "status": "success",
                 "athlete_id": str(athlete_id),
                 "metric_code": target_metric_code,
-                "is_prediction_available": False,
-                "predicted_value": None,
+                "is_prediction_available": True,
+                "predicted_value": pred_val,
                 "unit": "s",
-                "confidence_interval": None,
-                "message": msg,
+                "confidence_interval": ci,
+                "nominal_coverage": nominal_coverage,
+                "conformal_margin_s": conformal_margin,
+                "k1_margin_s": explanation.get("k1_margin_s", getattr(self._explainer, "k1_margin", 0.1743)),
+                "ksub_margin_s": explanation.get("ksub_margin_s", getattr(self._explainer, "ksub_margin", 0.0400)),
+                "trajectory_margin_s": explanation.get("trajectory_margin_s", getattr(self._explainer, "trajectory_margin", 0.1743)),
+                "prediction_strategy": prediction_strategy,
+                "trial_sequence": trial_seq,
+                "calibration_method": cal_method,
+                "calibration_mode": cal_mode,
                 "model_version": self._version_tag,
+                "dataset_version": self._package.get("dataset_version", "ds-v2.0.0-phase5-consolidated"),
+                "training_data_provenance": "open_athletics_combine_synthetic_benchmark",
+                "experimental_designation": "EXPERIMENTAL_BENCHMARK_PROTOTYPE",
+                "frequentist_coverage_notice": (
+                    f"Prediction interval [{ci[0]:.2f}s, {ci[1]:.2f}s] derived via split conformal inference "
+                    f"with nominal {int(nominal_coverage * 100)}% frequentist coverage under exchangeability assumptions."
+                ),
+                "disclaimer": (
+                    "Correlative machine learning statistical projection. Not a clinical diagnosis, "
+                    "physiological test, or causal biological guarantee. Evaluated on synthetic combine benchmark series pending empirical study data."
+                ),
                 "model_name": "SprintTrajectoryForecaster",
-                "required_action": "Complete athlete profile biometrics or log verified performance marks."
+                "task_type": "regression",
+                "explanation": explanation,
+                "prediction_id": str(prediction_record.id),
+                "created_at": prediction_record.created_at.isoformat()
             }
-
-        # 2. Prepare X matrix
-        df_feat = self._feature_pipeline.transform_records(df_input)
-        X, _ = self._feature_pipeline.prepare_xy(df_feat, is_training=False)
-
-        # 3. Determine trial sequence and task-specific dual-path strategy
-        prior_val = df_input.get("prior_metric_value", pd.Series([None])).iloc[0]
-        if "trial_sequence" in df_input.columns and not pd.isna(df_input["trial_sequence"].iloc[0]):
-            trial_seq = int(df_input["trial_sequence"].iloc[0])
-        else:
-            trial_seq = 2 if prior_val is not None and not pd.isna(prior_val) else 1
-
-        # Check requested calibration mode (stratified or trajectory)
-        cal_mode = "stratified"
-        if custom_input and custom_input.get("calibration_mode") == "trajectory":
-            cal_mode = "trajectory"
-
-        if prior_val is None or pd.isna(prior_val):
-            # Objective A: Cold-start demographic non-linear tree model
-            prediction_strategy = "cold_start_demographic_tree"
-            raw_pred = float(self._model.predict(X)[0])
-            cal_method = "split_conformal_stratified_cold_start" if cal_mode == "stratified" else "split_conformal_simultaneous_trajectory"
-        else:
-            # Objective B: Repeat trial historical persistence (strictly superior to tree models)
-            prediction_strategy = "historical_persistence_longitudinal"
-            raw_pred = float(prior_val)
-            cal_method = "split_conformal_stratified_persistence" if cal_mode == "stratified" else "split_conformal_simultaneous_trajectory"
-
-        pred_val = round(raw_pred, 2)
-
-        # 4. Explainability & Stratified Conformal Confidence Interval
-        row_series = X.iloc[0]
-        explanation = self._explainer.generate_explanation(
-            predicted_value=pred_val,
-            feature_vector=row_series,
-            metric_code=target_metric_code,
-            trial_sequence=trial_seq,
-            mode=cal_mode,
-            prediction_strategy=prediction_strategy,
-        )
-
-        ci = explanation["confidence_interval_90"]
-        nominal_coverage = explanation.get("nominal_coverage", 0.90)
-        conformal_margin = explanation.get("conformal_margin_s", 0.0300)
-
-        # 5. Persist prediction in PostgreSQL (ml_predictions table ONLY, never performance_metrics)
-        prediction_record = MLPrediction(
-            id=uuid.uuid4(),
-            model_version_id=self._version_id,
-            athlete_id=athlete_id,
-            prediction_type="performance_forecast",
-            predicted_value=f"{pred_val:.2f} s",
-            confidence_score=nominal_coverage,
-            explanation_json=explanation,
-            created_at=datetime.now(timezone.utc),
-        )
-        db.add(prediction_record)
-        db.commit()
-
-        return {
-            "status": "success",
-            "athlete_id": str(athlete_id),
-            "metric_code": target_metric_code,
-            "is_prediction_available": True,
-            "predicted_value": pred_val,
-            "unit": "s",
-            "confidence_interval": ci,
-            "nominal_coverage": nominal_coverage,
-            "conformal_margin_s": conformal_margin,
-            "k1_margin_s": explanation.get("k1_margin_s", getattr(self._explainer, "k1_margin", 0.1743)),
-            "ksub_margin_s": explanation.get("ksub_margin_s", getattr(self._explainer, "ksub_margin", 0.0400)),
-            "trajectory_margin_s": explanation.get("trajectory_margin_s", getattr(self._explainer, "trajectory_margin", 0.1743)),
-            "prediction_strategy": prediction_strategy,
-            "trial_sequence": trial_seq,
-            "calibration_method": cal_method,
-            "calibration_mode": cal_mode,
-            "model_version": self._version_tag,
-            "dataset_version": self._package.get("dataset_version", "ds-v2.0.0-phase5-consolidated"),
-            "training_data_provenance": "open_athletics_combine_synthetic_benchmark",
-            "experimental_designation": "EXPERIMENTAL_BENCHMARK_PROTOTYPE",
-            "frequentist_coverage_notice": (
-                f"Prediction interval [{ci[0]:.2f}s, {ci[1]:.2f}s] derived via split conformal inference "
-                f"with nominal {int(nominal_coverage * 100)}% frequentist coverage under exchangeability assumptions."
-            ),
-            "disclaimer": (
-                "Correlative machine learning statistical projection. Not a clinical diagnosis, "
-                "physiological test, or causal biological guarantee. Evaluated on synthetic combine benchmark series pending empirical study data."
-            ),
-            "model_name": "SprintTrajectoryForecaster",
-            "task_type": "regression",
-            "explanation": explanation,
-            "prediction_id": str(prediction_record.id),
-            "created_at": prediction_record.created_at.isoformat()
-        }
+        except Exception as exc:
+            try:
+                from backend.app.core.metrics import (
+                    ML_INFERENCE_REQUESTS_TOTAL,
+                    ML_INFERENCE_ERRORS_TOTAL,
+                )
+                ML_INFERENCE_REQUESTS_TOTAL.labels(
+                    model_name="SprintTrajectoryForecaster",
+                    model_version=self._version_tag,
+                    prediction_strategy=prediction_strategy,
+                    status="error",
+                ).inc()
+                ML_INFERENCE_ERRORS_TOTAL.labels(
+                    model_name="SprintTrajectoryForecaster",
+                    model_version=self._version_tag,
+                    error_type=exc.__class__.__name__,
+                ).inc()
+            except Exception:
+                pass
+            raise exc
 
 
 # Singleton instance

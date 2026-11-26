@@ -1,16 +1,21 @@
 """
 Athlete Management Platform - FastAPI Application Entry Point
-Modular Monolith Backend Foundation.
+Modular Monolith Backend Foundation with Native Production Infrastructure,
+Structured Observability, and Prometheus Telemetry.
 """
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 
 from backend.app.core.config import settings
 from backend.app.core.logging import setup_logging, logger
-from backend.app.core.middleware import CorrelationIdMiddleware
+from backend.app.core.middleware import (
+    CorrelationIdMiddleware,
+    PrometheusMetricsMiddleware,
+)
+from backend.app.core.metrics import handle_metrics_request
 from backend.app.core.exceptions import (
     AppException,
     app_exception_handler,
@@ -25,8 +30,14 @@ from backend.app.api.router import api_router
 async def lifespan(app: FastAPI):
     # Startup sequence
     setup_logging()
-    logger.info(f"Starting {settings.APP_NAME} in [{settings.ENVIRONMENT}] environment")
-    
+    logger.info(f"Starting {settings.APP_NAME} in [{settings.ENVIRONMENT}] environment (Debug: {settings.DEBUG})")
+
+    # Validate production configuration if running in production mode
+    if settings.is_production:
+        logger.info("Executing production configuration validation...")
+        settings.validate_production_configuration()
+        logger.info("Production configuration validation passed.")
+
     # Verify database connection
     db_status = check_db_health()
     if db_status.get("connected"):
@@ -47,16 +58,19 @@ def create_application() -> FastAPI:
         title=settings.APP_NAME,
         description="Comprehensive Sports Intelligence, Athlete Management, and Talent Scouting API",
         version="1.0.0",
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/openapi.json",
+        docs_url="/docs" if settings.DEBUG or not settings.is_production else None,
+        redoc_url="/redoc" if settings.DEBUG or not settings.is_production else None,
+        openapi_url="/openapi.json" if settings.DEBUG or not settings.is_production else None,
         lifespan=lifespan,
     )
 
-    # 1. Request Correlation Middleware
+    # 1. Prometheus Metrics Collection Middleware
+    app.add_middleware(PrometheusMetricsMiddleware)
+
+    # 2. Request Correlation & Access Logging Middleware
     app.add_middleware(CorrelationIdMiddleware)
 
-    # 2. CORS Middleware
+    # 3. CORS Middleware
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
@@ -65,20 +79,25 @@ def create_application() -> FastAPI:
         allow_headers=["*"],
     )
 
-    # 3. Global Exception Handlers
+    # 4. Global Exception Handlers
     app.add_exception_handler(AppException, app_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)
 
-    # 4. Mount API Routes
+    # 5. Mount API Routes
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+
+    # 6. Prometheus Metrics Endpoint
+    @app.get("/metrics", tags=["Observability"], include_in_schema=False)
+    def metrics(request: Request):
+        return handle_metrics_request(request, db_engine=engine)
 
     @app.get("/", tags=["Root"])
     def root():
         return {
             "name": settings.APP_NAME,
             "version": "1.0.0",
-            "docs": "/docs",
+            "docs": "/docs" if settings.DEBUG or not settings.is_production else None,
             "api_prefix": settings.API_V1_PREFIX,
         }
 

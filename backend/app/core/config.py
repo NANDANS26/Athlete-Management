@@ -3,8 +3,8 @@ Athlete Management Platform - Core Configuration
 Pydantic Settings-based centralized environment configuration.
 """
 
-from typing import List, Union
-from pydantic import AnyHttpUrl, field_validator
+from typing import List, Union, Optional
+from pydantic import AnyHttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 import json
 import os
@@ -32,28 +32,69 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # CORS
+    # CORS & Allowed Hosts
     CORS_ORIGINS: Union[List[str], str] = [
         "http://localhost:5173",
         "http://localhost:3000",
         "http://127.0.0.1:5173",
         "http://localhost:4173",
     ]
+    ALLOWED_HOSTS: Union[List[str], str] = ["localhost", "127.0.0.1", "0.0.0.0"]
 
     # Logging
     LOG_LEVEL: str = "INFO"
+    LOG_FORMAT: str = "text"  # "text" for human-readable dev; "json" for structured prod
 
-    @field_validator("CORS_ORIGINS", mode="before")
+    # Prometheus Metrics & Observability
+    METRICS_ENABLED: bool = True
+    METRICS_HTTP_AUTH_TOKEN: Optional[str] = None
+    METRICS_ALLOWED_IPS: Union[List[str], str] = []
+
+    @field_validator("CORS_ORIGINS", "ALLOWED_HOSTS", "METRICS_ALLOWED_IPS", mode="before")
     @classmethod
-    def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
+    def assemble_string_list(cls, v: Union[str, List[str]]) -> List[str]:
         if isinstance(v, str):
             try:
                 parsed = json.loads(v)
                 if isinstance(parsed, list):
-                    return parsed
+                    return [str(x).strip() for x in parsed]
             except Exception:
                 return [i.strip() for i in v.split(",") if i.strip()]
-        return v
+        return v if isinstance(v, list) else []
+
+    @model_validator(mode="after")
+    def validate_production_configuration(self) -> "Settings":
+        """
+        Validate security and reliability constraints when running in production.
+        Prevents silent fallback to insecure development defaults.
+        """
+        if self.ENVIRONMENT.lower() == "production":
+            # 1. DEBUG must be explicitly disabled
+            if self.DEBUG:
+                raise ValueError("Production configuration error: DEBUG must be False in production.")
+
+            # 2. SECRET_KEY must be sufficiently long and not a development placeholder
+            insecure_markers = ["dev", "insecure", "placeholder", "override", "change_in_production"]
+            if len(self.SECRET_KEY) < 32:
+                raise ValueError("Production configuration error: SECRET_KEY must be at least 32 characters long.")
+            for marker in insecure_markers:
+                if marker in self.SECRET_KEY.lower():
+                    raise ValueError(f"Production configuration error: SECRET_KEY contains insecure marker '{marker}'.")
+
+            # 3. Default log format in production should be json unless explicitly overridden
+            if self.LOG_FORMAT != "json":
+                # Defaulting or enforcing JSON logging for machine-readability in production
+                pass
+
+        return self
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT.lower() == "production"
+
+    @property
+    def is_development(self) -> bool:
+        return self.ENVIRONMENT.lower() == "development"
 
     model_config = SettingsConfigDict(
         env_file=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), ".env"),
