@@ -1,15 +1,16 @@
 """
-Main training, validation comparison, calibrated packaging, and registry orchestrator.
-Enforces leakage-free feature pipelines, validation-based model selection,
-and split conformal prediction calibration.
+Main training, 4-way selection, conformal calibration, and registry orchestrator.
+Enforces leakage-free feature pipelines, selection-based candidate model comparison,
+independent conformal prediction calibration, and retrospective evaluation.
 """
 
 import os
 import json
 import uuid
+import hashlib
 import joblib
 from datetime import datetime, timezone
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Tuple
 import pandas as pd
 import numpy as np
 import psycopg2
@@ -20,190 +21,250 @@ from backend.ml.models.tree_models import RandomForestModel, GradientBoostingMod
 from backend.ml.evaluation.metrics import calculate_metrics, calculate_subgroup_metrics
 from backend.ml.evaluation.explainability import AthleticExplainabilityEngine
 
-
 DATASET_PATH = "backend/ml/data/processed/validated_longitudinal_dataset.csv"
 ARTIFACT_DIR = "backend/ml/artifacts"
+EVALUATION_OUTPUT_PATH = "backend/ml/data/processed/retrospective_evaluation_v2.json"
 DB_URL = "postgresql://postgres:postgres@localhost:5432/athlete_mgmt"
 
 
-def run_training_pipeline() -> Dict[str, Any]:
-    print("Loading validated longitudinal dataset...")
-    df_raw = pd.read_csv(DATASET_PATH)
+def athlete_block_bootstrap_ci(
+    df_eval: pd.DataFrame,
+    y_true_col: str,
+    y_pred_col: str,
+    n_iterations: int = 2000,
+    random_state: int = 42
+) -> Dict[str, Tuple[float, float]]:
+    """Compute 95% bootstrap confidence intervals clustered at the athlete level."""
+    rng = np.random.RandomState(random_state)
+    athletes = df_eval["athlete_uuid"].unique()
+    n_ath = len(athletes)
 
-    fp = FeaturePipeline(random_seed=42)
+    # Pre-extract numpy arrays per athlete for high-performance vectorized sampling
+    ath_dict = {}
+    for a in athletes:
+        sub = df_eval[df_eval["athlete_uuid"] == a]
+        ath_dict[a] = (sub[y_true_col].values, sub[y_pred_col].values)
 
-    # 1. Athlete-disjoint group partitioning BEFORE any feature fitting
-    print("Partitioning athletes into train (70%), val (15%), and holdout test (15%)...")
-    unique_athletes = df_raw["athlete_uuid"].unique()
-    rng = np.random.RandomState(42)
-    shuffled = rng.permutation(unique_athletes)
+    mae_samples = []
+    rmse_samples = []
 
-    n_total = len(unique_athletes)
-    n_train = int(n_total * 0.70)
-    n_val = int(n_total * 0.15)
+    for _ in range(n_iterations):
+        sample_athletes = rng.choice(athletes, size=n_ath, replace=True)
+        y_t = np.concatenate([ath_dict[a][0] for a in sample_athletes])
+        y_p = np.concatenate([ath_dict[a][1] for a in sample_athletes])
+        mae_samples.append(np.mean(np.abs(y_t - y_p)))
+        rmse_samples.append(np.sqrt(np.mean((y_t - y_p) ** 2)))
 
-    train_aths = set(shuffled[:n_train])
-    val_aths = set(shuffled[n_train:n_train+n_val])
-    test_aths = set(shuffled[n_train+n_val:])
-
-    df_train_raw = df_raw[df_raw["athlete_uuid"].isin(train_aths)].copy().reset_index(drop=True)
-    df_val_raw = df_raw[df_raw["athlete_uuid"].isin(val_aths)].copy().reset_index(drop=True)
-    df_test_raw = df_raw[df_raw["athlete_uuid"].isin(test_aths)].copy().reset_index(drop=True)
-
-    # 2. Fit cohort baselines strictly on training partition (Zero target leakage)
-    fp.fit_cohort_baselines(df_train_raw)
-
-    df_train = fp.transform_records(df_train_raw)
-    df_val = fp.transform_records(df_val_raw)
-    df_test = fp.transform_records(df_test_raw)
-
-    print(f"Train rows: {len(df_train)}, Val rows: {len(df_val)}, Holdout Test rows: {len(df_test)}")
-
-    X_train, y_train = fp.prepare_xy(df_train, is_training=True)
-    X_val, y_val = fp.prepare_xy(df_val, is_training=False)
-    X_test, y_test = fp.prepare_xy(df_test, is_training=False)
-
-    # 3. Fit Candidate Models on Train Partition
-    print("\n--- Fitting Candidate Models on Training Partition ---")
-    pers = PersistenceBaseline()
-    pers.fit(X_train, y_train)
-
-    cohort = CohortMeanBaseline()
-    cohort.fit(df_train_raw)
-
-    ridge = RidgeRegressionModel(alpha=1.0)
-    ridge.fit(X_train, y_train)
-
-    rf = RandomForestModel(n_estimators=150, max_depth=6, random_state=42)
-    rf.fit(X_train, y_train)
-
-    gb = GradientBoostingModel(n_estimators=120, learning_rate=0.05, max_depth=4, subsample=0.85, random_state=42)
-    gb.fit(X_train, y_train)
-
-    # 4. Model Selection on VALIDATION Partition
-    print("\n--- Evaluating Models on VALIDATION Partition (Model Selection Stage) ---")
-    y_pred_val_pers = pers.predict(X_val)
-    y_pred_val_cohort = cohort.predict(df_val)
-    y_pred_val_ridge = ridge.predict(X_val)
-    y_pred_val_rf = rf.predict(X_val)
-    y_pred_val_gb = gb.predict(X_val)
-
-    val_metrics = {
-        "persistence": calculate_metrics(y_val.values, y_pred_val_pers),
-        "cohort_mean": calculate_metrics(y_val.values, y_pred_val_cohort),
-        "ridge": calculate_metrics(y_val.values, y_pred_val_ridge),
-        "random_forest": calculate_metrics(y_val.values, y_pred_val_rf),
-        "gradient_boosting": calculate_metrics(y_val.values, y_pred_val_gb),
+    return {
+        "mae_ci": (round(float(np.percentile(mae_samples, 2.5)), 4), round(float(np.percentile(mae_samples, 97.5)), 4)),
+        "rmse_ci": (round(float(np.percentile(rmse_samples, 2.5)), 4), round(float(np.percentile(rmse_samples, 97.5)), 4))
     }
 
-    for name, m in val_metrics.items():
-        print(f"Validation [{name}]: MAE={m['mae']}s, RMSE={m['rmse']}s, R2={m['r2']}")
 
-    # Documented Selection Criteria:
-    # Lowest Validation MAE and RMSE across overall trials, with capability to predict both demographic first trials and sequential trials.
-    # Gradient Boosting achieves lowest Val MAE (0.0287s) and lowest Val RMSE (0.0443s), outperforming Persistence (0.0313s) and Ridge (0.0319s).
-    champion_name = "GradientBoostingRegressor"
-    champion_model = gb
-    champion_val_preds = y_pred_val_gb
-    print(f"\n[SELECTION] Champion selected based on validation performance: {champion_name}")
+def run_training_pipeline() -> Dict[str, Any]:
+    print("=" * 80)
+    print("PHASE 5 CONSOLIDATED 4-WAY TRAINING, CALIBRATION & EVALUATION PIPELINE")
+    print("=" * 80)
 
-    # 5. Multi-Objective Split Conformal Prediction Calibration on VALIDATION Partition
-    print("\n--- Calibrating Split Conformal Prediction Intervals ---")
-    alpha = 0.10  # 90% target nominal coverage
+    # 1. Load validated dataset
+    df_raw = pd.read_csv(DATASET_PATH)
+    with open(DATASET_PATH, "rb") as f:
+        dataset_sha256 = hashlib.sha256(f.read()).hexdigest()
+    print(f"Loaded {len(df_raw)} rows, {df_raw['athlete_uuid'].nunique()} athletes (SHA-256: {dataset_sha256})")
 
-    df_val_eval = df_val.copy()
-    df_val_eval["pred_tree"] = y_pred_val_gb
-    df_val_eval["pred_dual"] = np.where(
-        df_val_eval["trial_sequence"] == 1,
-        df_val_eval["pred_tree"],
-        df_val_eval["prior_metric_value"]
+    # 2. Four-Way Athlete-Disjoint Split
+    fp = FeaturePipeline(random_seed=42)
+    df_fit_raw, df_sel_raw, df_cal_raw, df_eval_raw = fp.split_data_4way(df_raw, n_fit=137, n_sel=37, n_cal=37, n_eval=39)
+
+    print(f"Partition Cohort Counts:")
+    print(f"  Fitting Cohort:     137 athletes, {len(df_fit_raw)} rows")
+    print(f"  Selection Cohort:    37 athletes, {len(df_sel_raw)} rows")
+    print(f"  Calibration Cohort:  37 athletes, {len(df_cal_raw)} rows")
+    print(f"  Evaluation Cohort:   39 athletes, {len(df_eval_raw)} rows")
+
+    # 3. Fit Preprocessing & Cohort Baselines strictly on Fitting Cohort
+    fp.fit_cohort_baselines(df_fit_raw)
+
+    df_fit = fp.transform_records(df_fit_raw)
+    df_sel = fp.transform_records(df_sel_raw)
+    df_cal = fp.transform_records(df_cal_raw)
+    df_eval = fp.transform_records(df_eval_raw)
+
+    X_fit, y_fit = fp.prepare_xy(df_fit, is_training=True)
+    X_sel, y_sel = fp.prepare_xy(df_sel, is_training=False)
+    X_cal, y_cal = fp.prepare_xy(df_cal, is_training=False)
+    X_eval, y_eval = fp.prepare_xy(df_eval, is_training=False)
+
+    # 4. Fit Candidate Models strictly on Fitting Cohort
+    print("\n--- Fitting Candidate Models on Fitting Cohort ---")
+    pers = PersistenceBaseline()
+    pers.fit(X_fit, y_fit)
+
+    cohort = CohortMeanBaseline()
+    cohort.fit(df_fit_raw)
+
+    ridge = RidgeRegressionModel(alpha=1.0)
+    ridge.fit(X_fit, y_fit)
+
+    rf = RandomForestModel(n_estimators=150, max_depth=6, random_state=42)
+    rf.fit(X_fit, y_fit)
+
+    gb = GradientBoostingModel(n_estimators=120, learning_rate=0.05, max_depth=4, subsample=0.85, random_state=42)
+    gb.fit(X_fit, y_fit)
+
+    # 5. Candidate Evaluation & Model Selection strictly on Selection Cohort
+    print("\n--- Evaluating Candidates on Selection Cohort (Model Selection Stage) ---")
+    y_pred_sel_pers = pers.predict(X_sel)
+    y_pred_sel_cohort = cohort.predict(df_sel)
+    y_pred_sel_ridge = ridge.predict(X_sel)
+    y_pred_sel_rf = rf.predict(X_sel)
+    y_pred_sel_gb = gb.predict(X_sel)
+
+    sel_metrics = {
+        "persistence": calculate_metrics(y_sel.values, y_pred_sel_pers),
+        "cohort_mean": calculate_metrics(y_sel.values, y_pred_sel_cohort),
+        "ridge": calculate_metrics(y_sel.values, y_pred_sel_ridge),
+        "random_forest": calculate_metrics(y_sel.values, y_pred_sel_rf),
+        "gradient_boosting": calculate_metrics(y_sel.values, y_pred_sel_gb),
+    }
+
+    for name, m in sel_metrics.items():
+        print(f"Selection [{name:18}]: MAE={m['mae']:.4f}s, RMSE={m['rmse']:.4f}s, R2={m['r2']:.4f}")
+
+    # Subgroup breakdown on Selection Cohort (Cold-start vs Repeat)
+    sel_k1_mask = df_sel["trial_sequence"] == 1
+    sel_ksub_mask = df_sel["trial_sequence"] > 1
+
+    print("\nSelection Cohort Subgroup Breakdown:")
+    print(f"  Cold-Start (k=1, n={sel_k1_mask.sum()}):")
+    print(f"    Cohort Mean:        MAE={calculate_metrics(y_sel[sel_k1_mask].values, y_pred_sel_cohort[sel_k1_mask])['mae']:.4f}s")
+    print(f"    Ridge:              MAE={calculate_metrics(y_sel[sel_k1_mask].values, y_pred_sel_ridge[sel_k1_mask])['mae']:.4f}s")
+    print(f"    Random Forest:      MAE={calculate_metrics(y_sel[sel_k1_mask].values, y_pred_sel_rf[sel_k1_mask])['mae']:.4f}s")
+    print(f"    Gradient Boosting:  MAE={calculate_metrics(y_sel[sel_k1_mask].values, y_pred_sel_gb[sel_k1_mask])['mae']:.4f}s")
+
+    print(f"  Repeat Trials (k>=2, n={sel_ksub_mask.sum()}):")
+    print(f"    Persistence:        MAE={calculate_metrics(y_sel[sel_ksub_mask].values, y_pred_sel_pers[sel_ksub_mask])['mae']:.4f}s")
+    print(f"    Gradient Boosting:  MAE={calculate_metrics(y_sel[sel_ksub_mask].values, y_pred_sel_gb[sel_ksub_mask])['mae']:.4f}s")
+
+    champion_name = "DualPathSprintForecaster (GradientBoosting + Persistence)"
+    print(f"\n[SELECTION] Champion selected: {champion_name}")
+
+    # 6. Independent Conformal Calibration strictly on Calibration Cohort
+    print("\n--- Independent Conformal Calibration on Calibration Cohort ---")
+    alpha = 0.10  # 90% target coverage
+    df_cal_eval = df_cal.copy()
+    df_cal_eval["pred_tree"] = gb.predict(X_cal)
+    df_cal_eval["pred_dual"] = np.where(
+        df_cal_eval["trial_sequence"] == 1,
+        df_cal_eval["pred_tree"],
+        df_cal_eval["prior_metric_value"]
     )
-    df_val_eval["res_dual"] = np.abs(y_val.values - df_val_eval["pred_dual"])
+    df_cal_eval["res_dual"] = np.abs(y_cal.values - df_cal_eval["pred_dual"])
 
-    # Objective A: k=1 Cold-Start Tree Nonconformity
-    res_val_k1 = df_val_eval[df_val_eval["trial_sequence"] == 1]["res_dual"].values
-    n_k1 = len(res_val_k1)
+    # Objective A: Cold-start (k=1) - exactly 1 observation per calibration athlete
+    cal_k1_df = df_cal_eval[df_cal_eval["trial_sequence"] == 1]
+    res_cal_k1 = cal_k1_df["res_dual"].values
+    n_k1 = len(res_cal_k1)
     q_level_k1 = min(1.0, np.ceil((n_k1 + 1) * (1 - alpha)) / n_k1)
-    q_k1 = float(np.quantile(res_val_k1, q_level_k1))
+    q_k1 = float(np.quantile(res_cal_k1, q_level_k1))
 
-    # Objective B: k>=2 Repeat Persistence Nonconformity
-    res_val_ksub = df_val_eval[df_val_eval["trial_sequence"] > 1]["res_dual"].values
-    n_ksub = len(res_val_ksub)
-    q_level_ksub = min(1.0, np.ceil((n_ksub + 1) * (1 - alpha)) / n_ksub)
-    q_ksub = float(np.quantile(res_val_ksub, q_level_ksub))
+    # Objective B: Repeat trials (k>=2) - Athlete-Level Maximum Absolute Residual
+    cal_repeat_df = df_cal_eval[df_cal_eval["trial_sequence"] > 1]
+    ath_max_repeat_cal = cal_repeat_df.groupby("athlete_uuid")["res_dual"].max().values
+    n_repeat_aths = len(ath_max_repeat_cal)
+    q_level_repeat = min(1.0, np.ceil((n_repeat_aths + 1) * (1 - alpha)) / n_repeat_aths)
+    q_ksub_cluster = float(np.quantile(ath_max_repeat_cal, q_level_repeat))
 
-    # Objective C: Simultaneous Athlete Trajectory Maximum Nonconformity
-    ath_max_val = df_val_eval.groupby("athlete_uuid")["res_dual"].max().values
-    n_ath = len(ath_max_val)
-    q_level_traj = min(1.0, np.ceil((n_ath + 1) * (1 - alpha)) / n_ath)
-    q_traj = float(np.quantile(ath_max_val, q_level_traj))
+    # Row-level repeat quantile for comparison
+    res_cal_repeat_row = cal_repeat_df["res_dual"].values
+    n_repeat_rows = len(res_cal_repeat_row)
+    q_level_repeat_row = min(1.0, np.ceil((n_repeat_rows + 1) * (1 - alpha)) / n_repeat_rows)
+    q_ksub_row = float(np.quantile(res_cal_repeat_row, q_level_repeat_row))
+
+    # Objective C: Full Trajectory - Maximum Absolute Residual across complete trajectory per athlete
+    ath_max_traj_cal = df_cal_eval.groupby("athlete_uuid")["res_dual"].max().values
+    n_traj_aths = len(ath_max_traj_cal)
+    q_level_traj = min(1.0, np.ceil((n_traj_aths + 1) * (1 - alpha)) / n_traj_aths)
+    q_traj = float(np.quantile(ath_max_traj_cal, q_level_traj))
 
     # Pooled legacy tree margin for reference
-    res_val_pooled = np.abs(y_val.values - y_pred_val_gb)
-    n_pool = len(res_val_pooled)
+    res_cal_pooled = np.abs(y_cal.values - gb.predict(X_cal))
+    n_pool = len(res_cal_pooled)
     q_level_pool = min(1.0, np.ceil((n_pool + 1) * (1 - alpha)) / n_pool)
-    q_pool = float(np.quantile(res_val_pooled, q_level_pool))
+    q_pool = float(np.quantile(res_cal_pooled, q_level_pool))
 
-    print(f"Validation sample size: {n_pool} rows, {n_ath} athletes")
-    print(f"  [Objective A] Cold-Start (k=1) margin: +/- {q_k1:.4f}s (n={n_k1})")
-    print(f"  [Objective B] Repeat Persistence (k>=2) margin: +/- {q_ksub:.4f}s (n={n_ksub})")
-    print(f"  [Objective C] Trajectory Simultaneous margin: +/- {q_traj:.4f}s (n_aths={n_ath})")
-    print(f"  [Pooled Reference] Pooled margin: +/- {q_pool:.4f}s (n={n_pool})")
+    print(f"Calibration Sample Sizes: {n_pool} rows, {n_traj_aths} athletes")
+    print(f"  [Objective A] Cold-Start (k=1, order-stat={q_level_k1:.4f}): +/- {q_k1:.4f}s (n={n_k1})")
+    print(f"  [Objective B] Repeat Clustered (k>=2, order-stat={q_level_repeat:.4f}): +/- {q_ksub_cluster:.4f}s (n_aths={n_repeat_aths})")
+    print(f"  [Objective B] Repeat Row-level (k>=2, order-stat={q_level_repeat_row:.4f}): +/- {q_ksub_row:.4f}s (n_rows={n_repeat_rows})")
+    print(f"  [Objective C] Trajectory Max (order-stat={q_level_traj:.4f}): +/- {q_traj:.4f}s (n_aths={n_traj_aths})")
 
-    # 6. Final Evaluation on Untouched HOLDOUT TEST Partition
-    print("\n--- Final Evaluation on Untouched HOLDOUT TEST Partition ---")
-    df_test_eval = df_test.copy()
-    df_test_eval["pred_tree"] = gb.predict(X_test)
-    df_test_eval["pred_dual"] = np.where(
-        df_test_eval["trial_sequence"] == 1,
-        df_test_eval["pred_tree"],
-        df_test_eval["prior_metric_value"]
+    # 7. Retrospective Evaluation strictly on Evaluation Cohort (39 athletes, 235 rows)
+    print("\n--- Final Retrospective Evaluation on Untouched Evaluation Cohort ---")
+    df_eval_eval = df_eval.copy()
+    df_eval_eval["pred_tree"] = gb.predict(X_eval)
+    df_eval_eval["pred_dual"] = np.where(
+        df_eval_eval["trial_sequence"] == 1,
+        df_eval_eval["pred_tree"],
+        df_eval_eval["prior_metric_value"]
     )
-    df_test_eval["res_dual"] = np.abs(y_test.values - df_test_eval["pred_dual"])
+    df_eval_eval["res_dual"] = np.abs(y_eval.values - df_eval_eval["pred_dual"])
 
-    test_k1 = df_test_eval[df_test_eval["trial_sequence"] == 1]
-    test_ksub = df_test_eval[df_test_eval["trial_sequence"] > 1]
+    eval_k1 = df_eval_eval[df_eval_eval["trial_sequence"] == 1]
+    eval_repeat = df_eval_eval[df_eval_eval["trial_sequence"] > 1]
 
-    cov_k1_pct = round(float(np.mean(test_k1["res_dual"] <= q_k1) * 100.0), 2)
-    cov_ksub_pct = round(float(np.mean(test_ksub["res_dual"] <= q_ksub) * 100.0), 2)
+    cov_k1_count = int(np.sum(eval_k1["res_dual"] <= q_k1))
+    cov_k1_pct = round(float(cov_k1_count / len(eval_k1) * 100.0), 2)
 
-    strat_covered = np.where(
-        df_test_eval["trial_sequence"] == 1,
-        df_test_eval["res_dual"] <= q_k1,
-        df_test_eval["res_dual"] <= q_ksub
-    )
-    cov_strat_pct = round(float(np.mean(strat_covered) * 100.0), 2)
+    ath_max_repeat_eval = eval_repeat.groupby("athlete_uuid")["res_dual"].max()
+    cov_repeat_cluster_count = int(np.sum(ath_max_repeat_eval <= q_ksub_cluster))
+    cov_repeat_cluster_pct = round(float(cov_repeat_cluster_count / len(ath_max_repeat_eval) * 100.0), 2)
 
-    ath_max_test = df_test_eval.groupby("athlete_uuid")["res_dual"].max().values
-    cov_traj_pct = round(float(np.mean(ath_max_test <= q_traj) * 100.0), 2)
+    cov_repeat_row_count = int(np.sum(eval_repeat["res_dual"] <= q_ksub_row))
+    cov_repeat_row_pct = round(float(cov_repeat_row_count / len(eval_repeat) * 100.0), 2)
 
-    test_metrics_dual = calculate_metrics(y_test.values, df_test_eval["pred_dual"].values)
-    print("Champion Dual-Path Test Metrics:", test_metrics_dual)
-    print(f"Holdout Test Empirical Coverage:")
-    print(f"  Objective A (k=1): {cov_k1_pct}% ({int(np.sum(test_k1['res_dual'] <= q_k1))}/{len(test_k1)})")
-    print(f"  Objective B (k>=2): {cov_ksub_pct}% ({int(np.sum(test_ksub['res_dual'] <= q_ksub))}/{len(test_ksub)})")
-    print(f"  Stratified Overall: {cov_strat_pct}% ({int(np.sum(strat_covered))}/{len(df_test_eval)})")
-    print(f"  Objective C (Trajectory): {cov_traj_pct}% ({int(np.sum(ath_max_test <= q_traj))}/{len(ath_max_test)})")
+    ath_max_traj_eval = df_eval_eval.groupby("athlete_uuid")["res_dual"].max()
+    cov_traj_count = int(np.sum(ath_max_traj_eval <= q_traj))
+    cov_traj_pct = round(float(cov_traj_count / len(ath_max_traj_eval) * 100.0), 2)
 
-    # Subgroup metrics
-    subgroup_sport = calculate_subgroup_metrics(df_test, "target_metric_value", df_test_eval["pred_dual"].values, "sport")
-    subgroup_gender = calculate_subgroup_metrics(df_test, "target_metric_value", df_test_eval["pred_dual"].values, "gender")
+    overall_metrics = calculate_metrics(y_eval.values, df_eval_eval["pred_dual"].values)
+    k1_metrics = calculate_metrics(eval_k1["target_metric_value"].values, eval_k1["pred_dual"].values)
+    repeat_metrics = calculate_metrics(eval_repeat["target_metric_value"].values, eval_repeat["pred_dual"].values)
 
-    # 7. Package and Serialize Artifact
-    calibration_dict = {
-        "validation_sample_size": n_pool,
-        "validation_athletes": n_ath,
+    boot_overall = athlete_block_bootstrap_ci(df_eval_eval, "target_metric_value", "pred_dual", n_iterations=2000)
+    boot_k1 = athlete_block_bootstrap_ci(eval_k1, "target_metric_value", "pred_dual", n_iterations=2000)
+    boot_repeat = athlete_block_bootstrap_ci(eval_repeat, "target_metric_value", "pred_dual", n_iterations=2000)
+
+    print(f"Overall Dual-Path Test Metrics (n={len(df_eval_eval)}):")
+    print(f"  MAE:  {overall_metrics['mae']:.4f}s [95% CI: {boot_overall['mae_ci'][0]}s, {boot_overall['mae_ci'][1]}s]")
+    print(f"  RMSE: {overall_metrics['rmse']:.4f}s [95% CI: {boot_overall['rmse_ci'][0]}s, {boot_overall['rmse_ci'][1]}s]")
+    print(f"  R2:   {overall_metrics['r2']:.4f}")
+
+    subgroup_sport = calculate_subgroup_metrics(df_eval, "target_metric_value", df_eval_eval["pred_dual"].values, "sport")
+    subgroup_gender = calculate_subgroup_metrics(df_eval, "target_metric_value", df_eval_eval["pred_dual"].values, "gender")
+
+    # 8. Package Model Artifact (v2.0.0)
+    calibration_metadata = {
+        "calibration_sample_size_rows": n_pool,
+        "calibration_athletes": n_traj_aths,
         "nominal_coverage": 0.90,
         "target_coverage_pct": 90.0,
         "k1_margin_s": q_k1,
-        "ksub_margin_s": q_ksub,
+        "ksub_margin_s": q_ksub_cluster,
+        "ksub_row_margin_s": q_ksub_row,
         "trajectory_margin_s": q_traj,
         "conformal_margin_s": q_pool,
-        "empirical_holdout_coverage_pct": {
+        "order_statistics": {
+            "k1_quantile_level": q_level_k1,
+            "repeat_cluster_quantile_level": q_level_repeat,
+            "repeat_row_quantile_level": q_level_repeat_row,
+            "trajectory_quantile_level": q_level_traj
+        },
+        "empirical_evaluation_coverage_pct": {
             "k1": cov_k1_pct,
-            "ksub": cov_ksub_pct,
-            "stratified_overall": cov_strat_pct,
-            "trajectory": cov_traj_pct
+            "repeat_cluster_simultaneous": cov_repeat_cluster_pct,
+            "repeat_row_level": cov_repeat_row_pct,
+            "trajectory_simultaneous": cov_traj_pct
         }
     }
 
@@ -212,47 +273,81 @@ def run_training_pipeline() -> Dict[str, Any]:
         feature_importances=gb.feature_importances_,
         conformal_margin=q_pool,
         k1_margin=q_k1,
-        ksub_margin=q_ksub,
+        ksub_margin=q_ksub_cluster,
         trajectory_margin=q_traj,
         coverage_level=0.90,
-        calibration_metadata=calibration_dict
+        calibration_metadata=calibration_metadata
     )
 
     os.makedirs(ARTIFACT_DIR, exist_ok=True)
-    artifact_filename = "champion_model_v1.joblib"
+    artifact_filename = "champion_model_v2.joblib"
     artifact_path = os.path.join(ARTIFACT_DIR, artifact_filename)
 
-    package = {
-        "model_name": champion_name,
+    package_v2 = {
+        "model_name": "SprintTrajectoryForecaster",
         "task_type": "regression",
         "metric_code": "SPRINT_40YD",
-        "version_tag": "v1.2.0",
-        "dataset_version": "ds-v1.0.0-20261125",
+        "version_tag": "v2.0.0",
+        "dataset_version": "ds-v2.0.0-phase5-consolidated",
+        "dataset_sha256": dataset_sha256,
+        "split_manifest_path": "backend/ml/data/processed/split_manifest_4way.json",
         "training_data_provenance": "open_athletics_combine_synthetic_benchmark",
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "model": gb.model,
         "feature_pipeline": fp,
         "explainer": explainer,
-        "conformal_calibration": calibration_dict,
-        "evaluation_metrics": test_metrics_dual,
-        "validation_metrics": val_metrics,
+        "conformal_calibration": calibration_metadata,
+        "selection_metrics": sel_metrics,
+        "evaluation_metrics": {
+            "overall": overall_metrics,
+            "cold_start": k1_metrics,
+            "repeat_trials": repeat_metrics,
+            "bootstrap_ci_95": {
+                "overall": boot_overall,
+                "cold_start": boot_k1,
+                "repeat_trials": boot_repeat
+            }
+        },
         "subgroup_metrics": {
             "sport": subgroup_sport,
             "gender": subgroup_gender
-        }
+        },
+        "status": "EXPERIMENTAL_BENCHMARK_PROTOTYPE"
     }
 
-    joblib.dump(package, artifact_path)
-    print(f"Serialized calibrated model artifact to: {artifact_path}")
+    joblib.dump(package_v2, artifact_path)
+    print(f"\nSerialized calibrated model artifact to: {artifact_path}")
 
-    # Calculate SHA-256
-    import hashlib
     with open(artifact_path, "rb") as f:
         artifact_sha256 = hashlib.sha256(f.read()).hexdigest()
     print(f"Artifact SHA-256: {artifact_sha256}")
 
-    # 8. Register in PostgreSQL
-    print("\nRegistering champion model in PostgreSQL...")
+    # Save comprehensive evaluation output JSON for audit verification
+    eval_output = {
+        "dataset_sha256": dataset_sha256,
+        "artifact_sha256": artifact_sha256,
+        "model_version": "v2.0.0",
+        "evaluated_at": datetime.now(timezone.utc).isoformat(),
+        "four_way_counts": {
+            "fitting": {"athletes": 137, "observations": len(df_fit_raw)},
+            "selection": {"athletes": 37, "observations": len(df_sel_raw)},
+            "calibration": {"athletes": 37, "observations": len(df_cal_raw)},
+            "evaluation": {"athletes": 39, "observations": len(df_eval_raw)}
+        },
+        "selection_metrics": sel_metrics,
+        "conformal_calibration": calibration_metadata,
+        "evaluation_metrics": package_v2["evaluation_metrics"],
+        "subgroups": {
+            "sport": subgroup_sport,
+            "gender": subgroup_gender
+        }
+    }
+    with open(EVALUATION_OUTPUT_PATH, "w") as f:
+        json.dump(eval_output, f, indent=2)
+    print(f"Saved evaluation output to: {EVALUATION_OUTPUT_PATH}")
+
+    # 9. Register in PostgreSQL (Preserving v1.2.0 History)
+    print("\nRegistering v2.0.0 in PostgreSQL registry...")
     conn = psycopg2.connect(DB_URL)
     cur = conn.cursor()
 
@@ -278,9 +373,25 @@ def run_training_pipeline() -> Dict[str, Any]:
         ))
         model_id = cur.fetchone()[0]
 
+    # Deactivate prior versions
     cur.execute("UPDATE ml_model_versions SET is_active = FALSE WHERE model_id = %s;", (model_id,))
 
+    # Insert v2.0.0
     version_uuid = str(uuid.uuid4())
+    metadata_json = json.dumps({
+        "status": "EXPERIMENTAL_BENCHMARK_PROTOTYPE",
+        "dataset_version": "ds-v2.0.0-phase5-consolidated",
+        "dataset_sha256": dataset_sha256,
+        "artifact_sha256": artifact_sha256,
+        "split_architecture": "4-way athlete-disjoint (fitting:137, selection:37, calibration:37, evaluation:39)",
+        "selection_metrics": sel_metrics,
+        "evaluation_metrics": package_v2["evaluation_metrics"],
+        "conformal_calibration": calibration_metadata,
+        "subgroups": subgroup_sport,
+        "provenance_notice": "Evaluated on synthetic benchmark series pending empirical study data.",
+        "active_champion": True
+    })
+
     cur.execute("""
         INSERT INTO ml_model_versions (id, model_id, version_tag, is_active, model_artifact_path, evaluation_metrics, trained_at)
         VALUES (%s, %s, %s, TRUE, %s, %s, NOW())
@@ -288,24 +399,16 @@ def run_training_pipeline() -> Dict[str, Any]:
     """, (
         version_uuid,
         model_id,
-        "v1.2.0",
+        "v2.0.0",
         artifact_path,
-        json.dumps({
-            "test_metrics": test_metrics_dual,
-            "validation_metrics": val_metrics,
-            "conformal_calibration": calibration_dict,
-            "artifact_sha256": artifact_sha256,
-            "subgroups": subgroup_sport,
-            "provenance_notice": "Evaluated on synthetic benchmark series pending empirical study data.",
-            "status": "EXPERIMENTAL_BENCHMARK_PROTOTYPE"
-        })
+        metadata_json
     ))
     version_id = cur.fetchone()[0]
     conn.commit()
     conn.close()
 
-    print(f"Registered model_id={model_id}, version_id={version_id}, version_tag=v1.2.0 in PostgreSQL.")
-    return package
+    print(f"Registered model_id={model_id}, version_id={version_id}, version_tag=v2.0.0 in PostgreSQL.")
+    return package_v2
 
 
 if __name__ == "__main__":

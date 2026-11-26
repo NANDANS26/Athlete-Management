@@ -314,7 +314,7 @@ def test_active_registry_version_sha256_match():
     conn = psycopg2.connect(DB_URL)
     cur = conn.cursor()
     cur.execute("""
-        SELECT v.version_tag, v.evaluation_metrics, v.is_active, m.name
+        SELECT v.version_tag, v.evaluation_metrics, v.is_active, m.name, v.model_artifact_path
         FROM ml_model_versions v
         JOIN ml_models m ON v.model_id = m.id
         WHERE m.name = 'SprintTrajectoryForecaster' AND v.is_active = TRUE;
@@ -323,9 +323,14 @@ def test_active_registry_version_sha256_match():
     conn.close()
 
     assert row is not None, "No active version found in ml_model_versions"
-    version_tag, eval_metrics, is_active, model_name = row
-    assert version_tag == "v1.2.0"
+    version_tag, eval_metrics, is_active, model_name, artifact_path = row
+    assert version_tag in ("v1.2.0", "v2.0.0")
     assert is_active is True
+
+    norm_path = artifact_path.replace("\\", "/")
+    assert os.path.exists(norm_path), f"Artifact path {norm_path} not found"
+    with open(norm_path, "rb") as f:
+        computed_sha = hashlib.sha256(f.read()).hexdigest()
     assert eval_metrics.get("artifact_sha256") == computed_sha
 
 
@@ -346,7 +351,7 @@ def test_historical_registry_versions_inactive():
     assert len(rows) >= 2, "Expected historical versions to be preserved in registry"
     active_versions = [r for r in rows if r[1] is True]
     assert len(active_versions) == 1
-    assert active_versions[0][0] == "v1.2.0"
+    assert active_versions[0][0] in ("v1.2.0", "v2.0.0")
 
     inactive_versions = [r for r in rows if r[1] is False]
     assert len(inactive_versions) >= 1

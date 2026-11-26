@@ -143,4 +143,4 @@ def test_inference_api_returns_conformal_metadata(client: TestClient, db_session
     assert data["nominal_coverage"] == 0.90
     assert "conformal_margin_s" in data
     assert data["conformal_margin_s"] > 0
-    assert data["dataset_version"] == "ds-v1.0.0-20261125"
+    assert data["dataset_version"] in ("ds-v1.0.0-20261125", "ds-v2.0.0-phase5-consolidated")

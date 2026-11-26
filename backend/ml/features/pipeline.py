@@ -139,6 +139,45 @@ class FeaturePipeline:
 
         return df_train, df_val, df_test
 
+    def split_data_4way(
+        self,
+        df: pd.DataFrame,
+        n_fit: int = 137,
+        n_sel: int = 37,
+        n_cal: int = 37,
+        n_eval: int = 39,
+    ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+        """
+        Partition dataset into fitting (137 athletes), selection (37 athletes),
+        calibration (37 athletes), and retrospective evaluation (39 athletes) splits
+        grouped strictly by athlete_uuid to guarantee ZERO athlete overlap.
+        """
+        unique_athletes = df["athlete_uuid"].unique()
+        assert len(unique_athletes) == n_fit + n_sel + n_cal + n_eval, "Athlete counts do not sum to total unique athletes"
+
+        rng = np.random.RandomState(self.random_seed)
+        shuffled = rng.permutation(unique_athletes)
+
+        fit_athletes = set(shuffled[:n_fit])
+        sel_athletes = set(shuffled[n_fit : n_fit + n_sel])
+        cal_athletes = set(shuffled[n_fit + n_sel : n_fit + n_sel + n_cal])
+        eval_athletes = set(shuffled[n_fit + n_sel + n_cal :])
+
+        # Assert pairwise disjointness
+        assert len(fit_athletes.intersection(sel_athletes)) == 0, "Athlete overlap between fit and sel!"
+        assert len(fit_athletes.intersection(cal_athletes)) == 0, "Athlete overlap between fit and cal!"
+        assert len(fit_athletes.intersection(eval_athletes)) == 0, "Athlete overlap between fit and eval!"
+        assert len(sel_athletes.intersection(cal_athletes)) == 0, "Athlete overlap between sel and cal!"
+        assert len(sel_athletes.intersection(eval_athletes)) == 0, "Athlete overlap between sel and eval!"
+        assert len(cal_athletes.intersection(eval_athletes)) == 0, "Athlete overlap between cal and eval!"
+
+        df_fit = df[df["athlete_uuid"].isin(fit_athletes)].copy().reset_index(drop=True)
+        df_sel = df[df["athlete_uuid"].isin(sel_athletes)].copy().reset_index(drop=True)
+        df_cal = df[df["athlete_uuid"].isin(cal_athletes)].copy().reset_index(drop=True)
+        df_eval = df[df["athlete_uuid"].isin(eval_athletes)].copy().reset_index(drop=True)
+
+        return df_fit, df_sel, df_cal, df_eval
+
     def prepare_xy(self, df: pd.DataFrame, is_training: bool = False) -> Tuple[pd.DataFrame, pd.Series]:
         """
         Encode categorical features and return X matrix and y target series.

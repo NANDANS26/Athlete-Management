@@ -22,37 +22,41 @@ from backend.ml.data.normalization import calculate_bmi
 
 class InferenceService:
     def __init__(self, artifact_path: Optional[str] = None):
-        self.artifact_path = artifact_path or "backend/ml/artifacts/champion_model_v1.joblib"
+        default_path = (
+            "backend/ml/artifacts/champion_model_v2.joblib"
+            if os.path.exists("backend/ml/artifacts/champion_model_v2.joblib")
+            else "backend/ml/artifacts/champion_model_v1.joblib"
+        )
+        self.artifact_path = artifact_path or default_path
         self._package: Optional[Dict[str, Any]] = None
         self._model = None
         self._feature_pipeline = None
         self._explainer = None
         self._version_id: Optional[uuid.UUID] = None
-        self._version_tag = "v1.2.0"
+        self._version_tag = "v2.0.0"
 
-    def load_model(self, db: Optional[Session] = None):
+    def load_model(self, db: Optional[Session] = None, force_reload: bool = False):
         """Load model artifact from disk and sync version ID with database."""
-        if self._package is None:
-            if not os.path.exists(self.artifact_path):
-                raise FileNotFoundError(f"Champion model artifact not found at: {self.artifact_path}")
-            self._package = joblib.load(self.artifact_path)
-            self._model = self._package["model"]
-            self._feature_pipeline = self._package["feature_pipeline"]
-            self._explainer = self._package["explainer"]
-            self._version_tag = self._package.get("version_tag", "v1.2.0")
+        target_path = self.artifact_path
 
         if db:
             active_ver = db.scalars(
                 select(MLModelVersion).where(MLModelVersion.is_active == True).order_by(desc(MLModelVersion.trained_at))
             ).first()
-            if not active_ver:
+            if active_ver and active_ver.model_artifact_path:
+                normalized_db_path = active_ver.model_artifact_path.replace("\\", "/")
+                if os.path.exists(normalized_db_path):
+                    target_path = normalized_db_path
+                self._version_id = active_ver.id
+                self._version_tag = active_ver.version_tag
+            elif not active_ver:
                 # Seed registered champion model into current database
                 model_entry = db.scalars(select(MLModel).where(MLModel.name == "SprintTrajectoryForecaster")).first()
                 if not model_entry:
                     model_entry = MLModel(
                         name="SprintTrajectoryForecaster",
                         task_type="regression",
-                        description="Supervised gradient boosted regression model forecasting future sprint metrics with confidence intervals."
+                        description="Experimental benchmark prototype trained on synthetic athletic combine data. Not validated for clinical or contract-binding scouting decisions."
                     )
                     db.add(model_entry)
                     db.flush()
@@ -68,9 +72,18 @@ class InferenceService:
                 )
                 db.add(active_ver)
                 db.commit()
+                self._version_id = active_ver.id
+                self._version_tag = active_ver.version_tag
 
-            self._version_id = active_ver.id
-            self._version_tag = active_ver.version_tag
+        if self._package is None or force_reload or self.artifact_path != target_path:
+            self.artifact_path = target_path
+            if not os.path.exists(self.artifact_path):
+                raise FileNotFoundError(f"Champion model artifact not found at: {self.artifact_path}")
+            self._package = joblib.load(self.artifact_path)
+            self._model = self._package["model"]
+            self._feature_pipeline = self._package["feature_pipeline"]
+            self._explainer = self._package["explainer"]
+            self._version_tag = self._package.get("version_tag", self._version_tag)
 
     def extract_features_for_athlete(
         self, athlete_id: uuid.UUID, db: Session, target_metric_code: str = "SPRINT_40YD"
@@ -261,15 +274,15 @@ class InferenceService:
             "confidence_interval": ci,
             "nominal_coverage": nominal_coverage,
             "conformal_margin_s": conformal_margin,
-            "k1_margin_s": explanation.get("k1_margin_s", 0.1635),
-            "ksub_margin_s": explanation.get("ksub_margin_s", 0.0300),
-            "trajectory_margin_s": explanation.get("trajectory_margin_s", 0.1635),
+            "k1_margin_s": explanation.get("k1_margin_s", getattr(self._explainer, "k1_margin", 0.1743)),
+            "ksub_margin_s": explanation.get("ksub_margin_s", getattr(self._explainer, "ksub_margin", 0.0400)),
+            "trajectory_margin_s": explanation.get("trajectory_margin_s", getattr(self._explainer, "trajectory_margin", 0.1743)),
             "prediction_strategy": prediction_strategy,
             "trial_sequence": trial_seq,
             "calibration_method": cal_method,
             "calibration_mode": cal_mode,
             "model_version": self._version_tag,
-            "dataset_version": "ds-v1.0.0-20261125",
+            "dataset_version": self._package.get("dataset_version", "ds-v2.0.0-phase5-consolidated"),
             "training_data_provenance": "open_athletics_combine_synthetic_benchmark",
             "experimental_designation": "EXPERIMENTAL_BENCHMARK_PROTOTYPE",
             "frequentist_coverage_notice": (

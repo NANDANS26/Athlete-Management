@@ -1,0 +1,239 @@
+{
+  "dataset_sha256": "234edf181a478edf55bfb5225bce77542d849a26d7fb7de1df54bdd0e85a90b3",
+  "artifact_sha256": "abb05b8d789045e39d8582aebbb28ea6d4fb1ca16fe43cf15bb5297ac9fd0ef8",
+  "model_version": "v2.0.0",
+  "evaluated_at": "2026-11-26T02:48:45.882632+00:00",
+  "four_way_counts": {
+    "fitting": {
+      "athletes": 137,
+      "observations": 817
+    },
+    "selection": {
+      "athletes": 37,
+      "observations": 219
+    },
+    "calibration": {
+      "athletes": 37,
+      "observations": 225
+    },
+    "evaluation": {
+      "athletes": 39,
+      "observations": 235
+    }
+  },
+  "selection_metrics": {
+    "persistence": {
+      "mae": 0.0293,
+      "rmse": 0.0548,
+      "r2": 0.957,
+      "mape_pct": 0.63,
+      "p50_error": 0.02,
+      "p90_error": 0.0579,
+      "p95_error": 0.1286,
+      "max_error": 0.3614
+    },
+    "cohort_mean": {
+      "mae": 0.0889,
+      "rmse": 0.1207,
+      "r2": 0.7914,
+      "mape_pct": 1.95,
+      "p50_error": 0.0587,
+      "p90_error": 0.2086,
+      "p95_error": 0.2786,
+      "max_error": 0.3614
+    },
+    "ridge": {
+      "mae": 0.0287,
+      "rmse": 0.0483,
+      "r2": 0.9666,
+      "mape_pct": 0.63,
+      "p50_error": 0.0174,
+      "p90_error": 0.0542,
+      "p95_error": 0.1026,
+      "max_error": 0.2582
+    },
+    "random_forest": {
+      "mae": 0.0249,
+      "rmse": 0.0377,
+      "r2": 0.9796,
+      "mape_pct": 0.54,
+      "p50_error": 0.0164,
+      "p90_error": 0.0547,
+      "p95_error": 0.0858,
+      "max_error": 0.1947
+    },
+    "gradient_boosting": {
+      "mae": 0.0278,
+      "rmse": 0.0439,
+      "r2": 0.9724,
+      "mape_pct": 0.6,
+      "p50_error": 0.0177,
+      "p90_error": 0.0649,
+      "p95_error": 0.092,
+      "max_error": 0.2166
+    }
+  },
+  "conformal_calibration": {
+    "calibration_sample_size_rows": 225,
+    "calibration_athletes": 37,
+    "nominal_coverage": 0.9,
+    "target_coverage_pct": 90.0,
+    "k1_margin_s": 0.1742971484344861,
+    "ksub_margin_s": 0.040000000000000036,
+    "ksub_row_margin_s": 0.03000000000000025,
+    "trajectory_margin_s": 0.1742971484344861,
+    "conformal_margin_s": 0.09170621546084684,
+    "order_statistics": {
+      "k1_quantile_level": 0.9459459459459459,
+      "repeat_cluster_quantile_level": 0.9459459459459459,
+      "repeat_row_quantile_level": 0.9095744680851063,
+      "trajectory_quantile_level": 0.9459459459459459
+    },
+    "empirical_evaluation_coverage_pct": {
+      "k1": 94.87,
+      "repeat_cluster_simultaneous": 100.0,
+      "repeat_row_level": 93.37,
+      "trajectory_simultaneous": 94.87
+    }
+  },
+  "evaluation_metrics": {
+    "overall": {
+      "mae": 0.0247,
+      "rmse": 0.0401,
+      "r2": 0.9747,
+      "mape_pct": 0.54,
+      "p50_error": 0.02,
+      "p90_error": 0.04,
+      "p95_error": 0.0929,
+      "max_error": 0.2295
+    },
+    "cold_start": {
+      "mae": 0.0667,
+      "rmse": 0.0872,
+      "r2": 0.8739,
+      "mape_pct": 1.43,
+      "p50_error": 0.055,
+      "p90_error": 0.1297,
+      "p95_error": 0.1644,
+      "max_error": 0.2295
+    },
+    "repeat_trials": {
+      "mae": 0.0164,
+      "rmse": 0.0204,
+      "r2": 0.9935,
+      "mape_pct": 0.36,
+      "p50_error": 0.01,
+      "p90_error": 0.03,
+      "p95_error": 0.04,
+      "max_error": 0.04
+    },
+    "bootstrap_ci_95": {
+      "overall": {
+        "mae_ci": [
+          0.0218,
+          0.028
+        ],
+        "rmse_ci": [
+          0.0334,
+          0.0475
+        ]
+      },
+      "cold_start": {
+        "mae_ci": [
+          0.0501,
+          0.0841
+        ],
+        "rmse_ci": [
+          0.0676,
+          0.1065
+        ]
+      },
+      "repeat_trials": {
+        "mae_ci": [
+          0.0149,
+          0.0178
+        ],
+        "rmse_ci": [
+          0.019,
+          0.0218
+        ]
+      }
+    }
+  },
+  "subgroups": {
+    "sport": {
+      "Basketball": {
+        "mae": 0.0263,
+        "rmse": 0.0454,
+        "r2": 0.9704,
+        "mape_pct": 0.55,
+        "p50_error": 0.02,
+        "p90_error": 0.0388,
+        "p95_error": 0.1103,
+        "max_error": 0.2295
+      },
+      "Football": {
+        "mae": 0.0208,
+        "rmse": 0.031,
+        "r2": 0.8251,
+        "mape_pct": 0.47,
+        "p50_error": 0.0174,
+        "p90_error": 0.039,
+        "p95_error": 0.0429,
+        "max_error": 0.1283
+      },
+      "Rugby": {
+        "mae": 0.0276,
+        "rmse": 0.0525,
+        "r2": 0.6325,
+        "mape_pct": 0.6,
+        "p50_error": 0.0183,
+        "p90_error": 0.04,
+        "p95_error": 0.078,
+        "max_error": 0.1922
+      },
+      "Soccer": {
+        "mae": 0.0298,
+        "rmse": 0.041,
+        "r2": 0.4398,
+        "mape_pct": 0.65,
+        "p50_error": 0.03,
+        "p90_error": 0.0605,
+        "p95_error": 0.0939,
+        "max_error": 0.1045
+      },
+      "Track & Field": {
+        "mae": 0.0238,
+        "rmse": 0.0362,
+        "r2": 0.9791,
+        "mape_pct": 0.52,
+        "p50_error": 0.02,
+        "p90_error": 0.0603,
+        "p95_error": 0.0904,
+        "max_error": 0.1227
+      }
+    },
+    "gender": {
+      "F": {
+        "mae": 0.0261,
+        "rmse": 0.0401,
+        "r2": 0.9244,
+        "mape_pct": 0.53,
+        "p50_error": 0.02,
+        "p90_error": 0.059,
+        "p95_error": 0.1002,
+        "max_error": 0.1613
+      },
+      "M": {
+        "mae": 0.0242,
+        "rmse": 0.0401,
+        "r2": 0.908,
+        "mape_pct": 0.54,
+        "p50_error": 0.02,
+        "p90_error": 0.04,
+        "p95_error": 0.0897,
+        "max_error": 0.2295
+      }
+    }
+  }
+}

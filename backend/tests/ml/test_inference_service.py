@@ -112,7 +112,7 @@ def test_api_models_endpoint(client: TestClient, db_session: Session):
     assert model["name"] == "SprintTrajectoryForecaster"
     assert model["task_type"] == "regression"
     assert model["active_version"] is not None
-    assert model["active_version"]["version_tag"] in ("v1.0.0", "v1.2.0")
+    assert model["active_version"]["version_tag"] in ("v1.0.0", "v1.2.0", "v2.0.0")
 
 
 def test_api_predict_consent_and_authorization(client: TestClient, db_session: Session):
