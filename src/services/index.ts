@@ -10,3 +10,5 @@ export * from './scoutingService';
 export * from './contractService';
 export * from './notificationService';
 export * from './aiService';
+export * from './integrationService';
+export * from './analyticsService';

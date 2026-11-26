@@ -65,6 +65,16 @@ from backend.app.database.models.ai import (
     MLRecommendation,
 )
 
+from backend.app.database.models.integrations import (
+    OAuthState,
+    WearableActivity,
+    WearableSyncLog,
+)
+from backend.app.database.models.analytics import (
+    AnalyticsInsight,
+    DataQualityRejection,
+)
+
 __all__ = [
     "Base",
     "User",
@@ -98,6 +108,11 @@ __all__ = [
     "HealthMetricRecord",
     "WearableDevice",
     "WearableConnection",
+    "OAuthState",
+    "WearableActivity",
+    "WearableSyncLog",
+    "AnalyticsInsight",
+    "DataQualityRejection",
     "RecoveryRecord",
     "InjuryRecord",
     "ScoutingShortlist",

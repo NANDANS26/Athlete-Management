@@ -50,6 +50,14 @@ class Settings(BaseSettings):
     METRICS_HTTP_AUTH_TOKEN: Optional[str] = None
     METRICS_ALLOWED_IPS: Union[List[str], str] = []
 
+    # Wearable & External Integrations (Phase 7)
+    INTEGRATION_TOKEN_ENCRYPTION_KEY: Optional[str] = None
+    STRAVA_CLIENT_ID: Optional[str] = None
+    STRAVA_CLIENT_SECRET: Optional[str] = None
+    STRAVA_WEBHOOK_VERIFY_TOKEN: Optional[str] = None
+    GOOGLE_HEALTH_CLIENT_ID: Optional[str] = None
+    GOOGLE_HEALTH_CLIENT_SECRET: Optional[str] = None
+
     @field_validator("CORS_ORIGINS", "ALLOWED_HOSTS", "METRICS_ALLOWED_IPS", mode="before")
     @classmethod
     def assemble_string_list(cls, v: Union[str, List[str]]) -> List[str]:

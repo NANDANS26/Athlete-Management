@@ -17,6 +17,8 @@ from backend.app.api.v1.endpoints import (
     contracts,
     notifications,
     ai,
+    integrations,
+    analytics,
 )
 
 api_router = APIRouter()
@@ -36,3 +38,5 @@ api_router.include_router(scouting.router)
 api_router.include_router(contracts.router)
 api_router.include_router(notifications.router)
 api_router.include_router(ai.router)
+api_router.include_router(integrations.router)
+api_router.include_router(analytics.router)

@@ -35,6 +35,7 @@ import {
 } from "recharts";
 import type { AthleteData } from "./AthleteDashboard";
 import { performanceService } from "../../services/performanceService";
+import { analyticsService, BenchmarkItem } from "../../services/analyticsService";
 
 interface PerformanceProps {
   athleteData: AthleteData;
@@ -81,17 +82,26 @@ const Performance = ({ athleteData }: PerformanceProps) => {
   const [recentImprovements, setRecentImprovements] = useState<
     { metric: string; change: string; trend: string; period: string }[]
   >([]);
+  const [benchmarks, setBenchmarks] = useState<BenchmarkItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Fetch dynamic performance metrics from backend API
+  // Fetch dynamic performance metrics and empirical benchmarks from backend API
   useEffect(() => {
     const fetchPerformanceData = async () => {
       setIsLoading(true);
       try {
-        const summary = await performanceService.getSummary();
-        if (summary && summary.personalBests && summary.personalBests.length > 0) {
+        const [summary, benchmarkRes] = await Promise.allSettled([
+          performanceService.getSummary(),
+          athleteData?.id ? analyticsService.getBenchmarks(athleteData.id) : Promise.reject('No ID'),
+        ]);
+
+        if (benchmarkRes.status === 'fulfilled' && benchmarkRes.value?.benchmarks) {
+          setBenchmarks(benchmarkRes.value.benchmarks);
+        }
+
+        if (summary.status === 'fulfilled' && summary.value?.personalBests && summary.value.personalBests.length > 0) {
           setRecentImprovements(
-            summary.personalBests.slice(0, 4).map((pb) => ({
+            summary.value.personalBests.slice(0, 4).map((pb) => ({
               metric: pb.testName,
               change: `${pb.latestValue} ${pb.unit}`,
               trend: pb.latestValue >= pb.bestValue ? "up" : "down",
@@ -108,19 +118,13 @@ const Performance = ({ athleteData }: PerformanceProps) => {
         }
       } catch (error) {
         console.error("Failed to fetch performance summary:", error);
-        setRecentImprovements([
-          { metric: "Sprint Speed", change: "+0.4 m/s", trend: "up", period: "30 days" },
-          { metric: "Strength", change: "+5.0 kg", trend: "up", period: "30 days" },
-          { metric: "Endurance", change: "+3.2%", trend: "up", period: "30 days" },
-          { metric: "Body Fat", change: "-1.2%", trend: "down", period: "30 days" },
-        ]);
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchPerformanceData();
-  }, []);
+  }, [athleteData?.id]);
 
   // Generate calibrated performance progression (no random Math.random() noise)
   useEffect(() => {
@@ -248,6 +252,65 @@ const Performance = ({ athleteData }: PerformanceProps) => {
           ))
         )}
       </div>
+
+      {/* Empirical Peer Benchmarks & Percentiles (Phase 8) */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="bg-white/10 p-6 rounded-xl border border-white/5 space-y-4"
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <FaChartBar className="text-primary text-2xl" />
+            <div>
+              <h2 className="text-xl font-bold">Empirical Peer Benchmarks & Percentiles</h2>
+              <p className="text-xs text-gray-400">Statistical rank comparisons grounded in empirical platform observations (N &ge; 10)</p>
+            </div>
+          </div>
+          <span className="text-xs bg-white/5 px-3 py-1 rounded-full text-gray-300">
+            {athleteData?.sport || "Track & Field"}
+          </span>
+        </div>
+
+        {benchmarks.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
+            {benchmarks.map((bm, idx) => (
+              <div key={idx} className="bg-white/5 p-4 rounded-lg flex flex-col justify-between">
+                <div>
+                  <div className="flex justify-between items-start mb-1">
+                    <h3 className="font-semibold text-sm">{bm.test_name}</h3>
+                    <span className="text-xs text-gray-400">N = {bm.cohort_size}</span>
+                  </div>
+                  <div className="text-2xl font-bold my-1">
+                    {bm.athlete_value} <span className="text-sm font-normal text-gray-400">{bm.unit}</span>
+                  </div>
+                </div>
+
+                <div className="mt-3 pt-2 border-t border-white/5">
+                  {bm.status === "calculated" && bm.percentile_rank !== undefined ? (
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs text-gray-400">Empirical Percentile:</span>
+                      <span className="text-sm font-bold text-primary">{bm.percentile_rank}th</span>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-yellow-400/90 italic">
+                      Cohort N &lt; 10: Rank suppressed to prevent statistical bias
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-gray-400 italic">
+            Log verified performance test records to generate empirical peer comparisons and percentile ranks.
+          </p>
+        )}
+
+        <p className="text-[11px] text-gray-500 italic pt-1">
+          Provenance Notice: Percentiles are calculated exclusively from registered athlete observations. Synthetic benchmark records are segregated and excluded.
+        </p>
+      </motion.div>
 
       {/* Performance Trends */}
       <motion.div
