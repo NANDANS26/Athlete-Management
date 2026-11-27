@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List, Optional
 import uuid
 from sqlalchemy.orm import Session
-from sqlalchemy import select, func, desc
+from sqlalchemy import select, func, desc, delete
 
 from backend.app.database.models.health import HealthMetricRecord, RecoveryRecord, WearableConnection
 from backend.app.database.models.integrations import WearableActivity
@@ -107,3 +107,16 @@ class DataQualityFramework:
             ],
             "audit_timestamp": datetime.now(timezone.utc).isoformat(),
         }
+
+    @classmethod
+    def purge_expired_rejections(cls, db: Session, retention_days: int = 30) -> int:
+        """
+        Deletes rejected raw telemetry records older than retention_days (default 30 days)
+        to prevent perpetual accumulation of unneeded vendor data.
+        Returns the count of purged records.
+        """
+        cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
+        stmt = delete(DataQualityRejection).where(DataQualityRejection.rejected_at < cutoff)
+        result = db.execute(stmt)
+        db.commit()
+        return result.rowcount or 0

@@ -25,35 +25,13 @@ from backend.app.database.models.training import (
 )
 from backend.app.core.dependencies import get_current_user
 from backend.app.core.exceptions import NotFoundException, ForbiddenException
+from backend.app.core.authorization import check_athlete_resource_access
 
 router = APIRouter(prefix="/training", tags=["Training & Workouts"])
 
 
 def check_training_access(athlete_id: uuid.UUID, current_user: User, db: Session) -> None:
-    if "admin" in current_user.role_names:
-        return
-
-    profile = db.scalars(select(AthleteProfile).where(AthleteProfile.user_id == current_user.id)).first()
-    if profile and profile.id == athlete_id:
-        return
-
-    recruiter = db.scalars(select(RecruiterProfile).where(RecruiterProfile.user_id == current_user.id)).first()
-    if not recruiter:
-        raise ForbiddenException("Unauthorized: You do not have permission to access this athlete's training data")
-
-    consent = db.scalars(
-        select(AthleteRecruiterAccess).where(
-            AthleteRecruiterAccess.athlete_id == athlete_id,
-            AthleteRecruiterAccess.recruiter_id == recruiter.id,
-            AthleteRecruiterAccess.status == "approved",
-            or_(
-                AthleteRecruiterAccess.expires_at.is_(None),
-                AthleteRecruiterAccess.expires_at > datetime.now(timezone.utc),
-            ),
-        )
-    ).first()
-    if not consent or consent.scope not in ("full", "training"):
-        raise ForbiddenException("Consent required: You do not have active approved consent to view this athlete's training data")
+    check_athlete_resource_access(athlete_id, current_user, db, resource_scope="training")
 
 
 # --- Schemas ---

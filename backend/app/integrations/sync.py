@@ -27,6 +27,32 @@ class SyncEngine:
     Idempotent and resilient against partial network failures.
     """
 
+    SENSITIVE_PAYLOAD_KEYS = {
+        "access_token", "refresh_token", "token", "authorization", "bearer",
+        "secret", "client_secret", "password", "email", "phone", "ssn",
+        "api_key", "credentials", "id_token"
+    }
+
+    @classmethod
+    def scrub_sensitive_payload(cls, payload: Any) -> Any:
+        """Recursively scrub credential tokens and personal identifiable information from vendor payloads."""
+        if isinstance(payload, dict):
+            scrubbed = {}
+            for k, v in payload.items():
+                key_lower = str(k).lower()
+                if any(sub in key_lower for sub in cls.SENSITIVE_PAYLOAD_KEYS):
+                    scrubbed[k] = "[REDACTED]"
+                else:
+                    scrubbed[k] = cls.scrub_sensitive_payload(v)
+            return scrubbed
+        elif isinstance(payload, list):
+            return [cls.scrub_sensitive_payload(item) for item in payload]
+        elif isinstance(payload, str):
+            if "@" in payload and "." in payload and len(payload) < 100:
+                return "[REDACTED_EMAIL]"
+            return payload
+        return payload
+
     @staticmethod
     def validate_activity_plausibility(activity_data) -> Tuple[bool, Optional[str]]:
         """Physical plausibility bounds check."""
@@ -62,12 +88,14 @@ class SyncEngine:
             is_valid, reject_reason = cls.validate_activity_plausibility(act)
             if not is_valid:
                 rejected += 1
+                raw = act.raw_payload or {"provider_activity_id": act.provider_activity_id}
+                scrubbed_payload = cls.scrub_sensitive_payload(raw)
                 rej = DataQualityRejection(
                     athlete_id=athlete_id,
                     provider=provider,
                     record_type="activity",
                     reason=reject_reason or "Plausibility check failed",
-                    raw_payload=act.raw_payload or {"provider_activity_id": act.provider_activity_id},
+                    raw_payload=scrubbed_payload,
                 )
                 db.add(rej)
                 continue

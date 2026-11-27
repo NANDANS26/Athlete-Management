@@ -17,8 +17,10 @@ from backend.app.database.models.user import User
 from backend.app.database.models.athlete import AthleteProfile
 from backend.app.database.models.recruiter import RecruiterProfile
 from backend.app.database.models.scouting import AthleteRecruiterAccess
+from backend.app.database.models.analytics import DataQualityRejection
 from backend.app.core.dependencies import get_current_user
 from backend.app.core.exceptions import NotFoundException, ForbiddenException, BadRequestException
+from backend.app.core.authorization import verify_coach_athlete_roster_access, log_audit_event
 from backend.app.analytics.quality import DataQualityFramework
 from backend.app.analytics.longitudinal import LongitudinalAnalyticsService
 from backend.app.analytics.benchmarks import BenchmarkEngine
@@ -49,9 +51,35 @@ def verify_athlete_access(
     if athlete.user_id == current_user.id:
         return athlete
 
-    # 2. Check roles
+    # 2. Check administrative and coach roles
     user_roles = [r.lower() for r in current_user.role_names] if hasattr(current_user, "role_names") else []
-    if "admin" in user_roles or "coach" in user_roles:
+    if "admin" in user_roles:
+        log_audit_event(
+            db=db,
+            actor_user_id=current_user.id,
+            action="ADMIN_INSPECT_ATHLETE_ANALYTICS",
+            resource_type="analytics",
+            resource_id=str(athlete_id),
+            metadata_={"admin_email": current_user.email},
+        )
+        return athlete
+
+    if "coach" in user_roles:
+        is_assigned = verify_coach_athlete_roster_access(
+            db=db,
+            coach_user_id=current_user.id,
+            athlete_user_id=athlete.user_id,
+        )
+        if not is_assigned:
+            raise ForbiddenException(
+                "Access denied: Coach does not have an active roster assignment for this athlete. "
+                "Cross-team and unassigned athlete inspection is prohibited."
+            )
+        if is_sensitive_health:
+            raise ForbiddenException(
+                "Access denied: Raw physiological recovery and health telemetry are private by default "
+                "and restricted from coach view."
+            )
         return athlete
 
     # 3. Recruiter consent check
@@ -189,6 +217,64 @@ def get_athlete_data_quality_report(
     """Detailed audit of telemetry quality, staleness, and rejected records."""
     athlete = verify_athlete_access(db, current_user, athlete_id, is_sensitive_health=False)
     return DataQualityFramework.audit_athlete_data_quality(db, athlete.id)
+
+
+@router.get("/athletes/{athlete_id}/data-quality/rejections/{rejection_id}/raw")
+def get_raw_rejection_payload(
+    athlete_id: uuid.UUID = Path(...),
+    rejection_id: uuid.UUID = Path(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Privileged endpoint for inspecting a scrubbed rejected vendor payload.
+    Strictly restricted to the athlete owner and platform administrators.
+    Recruiters and coaches are prohibited from accessing raw payloads.
+    """
+    athlete = db.get(AthleteProfile, athlete_id)
+    if not athlete:
+        raise NotFoundException(f"Athlete with ID {athlete_id} not found.")
+
+    user_roles = [r.lower() for r in current_user.role_names] if hasattr(current_user, "role_names") else []
+
+    is_owner = (athlete.user_id == current_user.id)
+    is_admin = ("admin" in user_roles)
+
+    if not (is_owner or is_admin):
+        raise ForbiddenException(
+            "Access denied: Raw rejected vendor payloads are restricted to the athlete owner "
+            "and platform administrators for diagnostic debugging."
+        )
+
+    if is_admin:
+        log_audit_event(
+            db=db,
+            actor_user_id=current_user.id,
+            action="ADMIN_INSPECT_RAW_REJECTED_PAYLOAD",
+            resource_type="data_quality_rejection",
+            resource_id=str(rejection_id),
+            metadata_={"admin_email": current_user.email, "athlete_id": str(athlete_id)},
+        )
+
+    rejection = db.scalars(
+        select(DataQualityRejection).where(
+            DataQualityRejection.id == rejection_id,
+            DataQualityRejection.athlete_id == athlete_id,
+        )
+    ).first()
+
+    if not rejection:
+        raise NotFoundException(f"Rejection record {rejection_id} not found for this athlete.")
+
+    return {
+        "id": str(rejection.id),
+        "athlete_id": str(rejection.athlete_id),
+        "provider": rejection.provider,
+        "record_type": rejection.record_type,
+        "reason": rejection.reason,
+        "rejected_at": rejection.rejected_at.isoformat(),
+        "raw_payload": rejection.raw_payload,
+    }
 
 
 @router.get("/athletes/{athlete_id}/benchmarks")

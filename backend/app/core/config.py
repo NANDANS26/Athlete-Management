@@ -89,9 +89,23 @@ class Settings(BaseSettings):
                 if marker in self.SECRET_KEY.lower():
                     raise ValueError(f"Production configuration error: SECRET_KEY contains insecure marker '{marker}'.")
 
-            # 3. Default log format in production should be json unless explicitly overridden
+            # 3. Prometheus metrics access control in production
+            if self.METRICS_ENABLED:
+                has_token = bool(self.METRICS_HTTP_AUTH_TOKEN and len(self.METRICS_HTTP_AUTH_TOKEN) >= 16)
+                has_ip_restriction = bool(self.METRICS_ALLOWED_IPS and len(self.METRICS_ALLOWED_IPS) > 0)
+                if not (has_token or has_ip_restriction):
+                    raise ValueError(
+                        "Production configuration error: METRICS_ENABLED is True, but neither METRICS_HTTP_AUTH_TOKEN "
+                        "(min 16 chars) nor METRICS_ALLOWED_IPS is configured. Public exposure of /metrics in production is prohibited."
+                    )
+
+            # 4. CORS origins validation: wildcard is prohibited in production
+            origins = self.CORS_ORIGINS if isinstance(self.CORS_ORIGINS, list) else [self.CORS_ORIGINS]
+            if "*" in origins:
+                raise ValueError("Production configuration error: Wildcard '*' in CORS_ORIGINS is prohibited in production.")
+
+            # 5. Default log format in production should be json unless explicitly overridden
             if self.LOG_FORMAT != "json":
-                # Defaulting or enforcing JSON logging for machine-readability in production
                 pass
 
         return self

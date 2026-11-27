@@ -19,36 +19,14 @@ from backend.app.database.models.scouting import AthleteRecruiterAccess
 from backend.app.database.models.performance import PerformanceTest, PerformanceRecord, PerformanceBenchmark
 from backend.app.core.dependencies import get_current_user
 from backend.app.core.exceptions import NotFoundException, ForbiddenException
+from backend.app.core.authorization import check_athlete_resource_access
 
 router = APIRouter(prefix="/performance", tags=["Performance Tracking"])
 
 
 def check_athlete_access(athlete_id: uuid.UUID, current_user: User, db: Session) -> None:
-    """Verifies that the current user owns the athlete profile, has admin access, or has active recruiter consent."""
-    if "admin" in current_user.role_names:
-        return
-
-    profile = db.scalars(select(AthleteProfile).where(AthleteProfile.user_id == current_user.id)).first()
-    if profile and profile.id == athlete_id:
-        return
-
-    recruiter = db.scalars(select(RecruiterProfile).where(RecruiterProfile.user_id == current_user.id)).first()
-    if not recruiter:
-        raise ForbiddenException("Unauthorized: You do not have permission to access this athlete's performance data")
-
-    consent = db.scalars(
-        select(AthleteRecruiterAccess).where(
-            AthleteRecruiterAccess.athlete_id == athlete_id,
-            AthleteRecruiterAccess.recruiter_id == recruiter.id,
-            AthleteRecruiterAccess.status == "approved",
-            or_(
-                AthleteRecruiterAccess.expires_at.is_(None),
-                AthleteRecruiterAccess.expires_at > datetime.now(timezone.utc),
-            ),
-        )
-    ).first()
-    if not consent or consent.scope not in ("full", "performance"):
-        raise ForbiddenException("Consent required: You do not have active approved consent to view this athlete's performance data")
+    """Verifies that the current user owns the athlete profile, has admin access, or has active coach/recruiter authorization."""
+    check_athlete_resource_access(athlete_id, current_user, db, resource_scope="performance")
 
 
 # --- Schemas ---
