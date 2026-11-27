@@ -3,13 +3,18 @@
 @tailwind utilities;
 
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
   font-weight: 400;
 
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
+  color-scheme: dark;
+  color: #f3f4f6;
+  background-color: #090d16;
+  accent-color: #646cff;
+
+  --scrollbar-track: #0b101b;
+  --scrollbar-thumb: #334155;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -17,28 +22,58 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #646cff;
+  }
+}
+
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  background-color: #090d16;
 }
 
-/* Custom scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
+h1, h2, h3, h4 {
+  text-wrap: balance;
 }
 
-::-webkit-scrollbar-track {
-  background: #1a1a1a;
+p {
+  text-wrap: pretty;
 }
 
-::-webkit-scrollbar-thumb {
-  background: #646cff;
-  border-radius: 4px;
-}
+@layer components {
+  .pro-card {
+    @apply bg-[#111827]/85 backdrop-blur-md border border-white/[0.08] rounded-2xl shadow-card-dark;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #535bf2;
+  .pro-card-interactive {
+    @apply bg-[#111827]/85 backdrop-blur-md border border-white/[0.08] rounded-2xl shadow-card-dark transition-all duration-200 hover:border-primary/40 hover:bg-[#151e31]/95;
+  }
+
+  .pro-input {
+    @apply w-full bg-[#0b101b] border border-white/[0.12] rounded-xl px-4 py-2.5 text-sm text-gray-100 placeholder-gray-500 transition-colors focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/50;
+  }
+
+  .pro-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 bg-primary hover:bg-secondary text-white font-semibold px-5 py-2.5 rounded-xl transition-all duration-200 shadow-glow-primary border border-primary/40 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .pro-btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 bg-white/[0.04] hover:bg-white/[0.09] text-gray-200 font-medium px-4 py-2 rounded-xl border border-white/[0.08] transition-all duration-200;
+  }
 }
 
 @keyframes shake {

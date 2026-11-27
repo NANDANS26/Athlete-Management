@@ -77,46 +77,68 @@ const Overview = ({ athleteData }: OverviewProps) => {
 
   return (
     <div className="space-y-8">
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="flex items-center justify-between">
+      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold mb-2">Welcome back, {athleteData.name}! 👋</h1>
-          <p className="text-gray-400">{isNewUser ? "Start tracking your fitness journey!" : "Here's your daily progress and insights"}</p>
+          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-white mb-1.5">
+            Welcome back, {athleteData.name}
+          </h1>
+          <p className="text-sm text-gray-400">
+            {isNewUser ? "Start tracking your fitness journey to unlock performance intelligence." : "Here is your daily biometric telemetry and recovery overview."}
+          </p>
+        </div>
+        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs text-gray-300">
+          <span className="font-medium text-primary">{athleteData.sport}</span>
+          <span className="text-gray-600">•</span>
+          <span>{athleteData.position}</span>
         </div>
       </motion.div>
 
       {/* Live Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {[
-          { label: "Heart Rate", value: `${liveStats.heartRate} BPM`, icon: <FaHeartbeat className="text-red-500" /> },
-          { label: "Steps", value: liveStats.steps, icon: <FaWalking className="text-blue-500" /> },
-          { label: "Calories", value: `${liveStats.calories} kcal`, icon: <FaFire className="text-orange-500" /> },
-          { label: "Sleep", value: `${liveStats.sleep} hrs`, icon: <FaBed className="text-purple-500" /> },
-          { label: "Hydration", value: `${liveStats.hydration}%`, icon: <FaTint className="text-blue-500" /> }
+          { label: "Heart Rate", value: `${liveStats.heartRate} BPM`, icon: <FaHeartbeat className="text-rose-400" />, bg: "bg-rose-500/10 border-rose-500/20" },
+          { label: "Steps", value: liveStats.steps.toLocaleString(), icon: <FaWalking className="text-sky-400" />, bg: "bg-sky-500/10 border-sky-500/20" },
+          { label: "Calories", value: `${liveStats.calories} kcal`, icon: <FaFire className="text-amber-400" />, bg: "bg-amber-500/10 border-amber-500/20" },
+          { label: "Sleep", value: `${liveStats.sleep} hrs`, icon: <FaBed className="text-violet-400" />, bg: "bg-violet-500/10 border-violet-500/20" },
+          { label: "Hydration", value: `${liveStats.hydration}%`, icon: <FaTint className="text-cyan-400" />, bg: "bg-cyan-500/10 border-cyan-500/20" }
         ].map((stat, index) => (
           <motion.div
             key={index}
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: 0.1 * index }}
-            className="bg-white/10 backdrop-blur-lg p-4 rounded-xl"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.06 * index }}
+            className="pro-card-interactive p-5"
           >
-            <div className="flex items-center gap-3 mb-2">
-              {stat.icon}
-              <span className="text-gray-400">{stat.label}</span>
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs font-medium uppercase tracking-wider text-gray-400">{stat.label}</span>
+              <div className={`w-8 h-8 rounded-lg border flex items-center justify-center ${stat.bg}`}>
+                {stat.icon}
+              </div>
             </div>
-            <p className="text-2xl font-bold">{stat.value}</p>
+            <p className="text-2xl font-bold text-white tabular-nums">{stat.value}</p>
           </motion.div>
         ))}
       </div>
 
       {/* AI Insights */}
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} className="bg-white/10 backdrop-blur-lg p-6 rounded-xl">
-        <h2 className="text-xl font-semibold mb-4">AI Insights 🤖</h2>
-        <div className="space-y-4">
+      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }} className="pro-card p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold text-white">AI Performance Insights</h2>
+          <span className="text-xs px-2.5 py-1 rounded-full bg-primary/15 text-indigo-300 border border-primary/25 font-medium">
+            Daily Analysis
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {aiInsights.map((insight, index) => (
-            <motion.div key={index} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.7 + index * 0.1 }} className="flex items-center gap-3 text-gray-300">
-              <div className="w-2 h-2 rounded-full bg-primary" />
-              <p>{insight}</p>
+            <motion.div
+              key={index}
+              initial={{ opacity: 0, x: -10 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.3 + index * 0.05 }}
+              className="flex items-start gap-3 p-3.5 rounded-xl bg-[#0b101b]/90 border border-white/[0.06] text-sm text-gray-300"
+            >
+              <div className="w-2 h-2 rounded-full bg-primary mt-1.5 shrink-0 shadow-[0_0_8px_#646cff]" />
+              <p className="leading-relaxed">{insight}</p>
             </motion.div>
           ))}
         </div>
@@ -124,31 +146,47 @@ const Overview = ({ athleteData }: OverviewProps) => {
 
       {/* Weekly Progress Chart (Only for returning users) */}
       {!isNewUser && weeklyProgress && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.9 }} className="bg-white/10 backdrop-blur-lg p-6 rounded-xl">
-            <h2 className="text-xl font-semibold mb-4">Weekly Steps & Calories 📈</h2>
-            <ResponsiveContainer width="100%" height={250}>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }} className="pro-card p-6">
+            <h2 className="text-lg font-semibold text-white mb-4">Weekly Steps & Calories</h2>
+            <ResponsiveContainer width="100%" height={260}>
               <LineChart data={weeklyProgress}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="day" stroke="#ccc" />
-                <YAxis stroke="#ccc" />
-                <Tooltip />
-                <Line type="monotone" dataKey="steps" stroke="#4A90E2" strokeWidth={2} />
-                <Line type="monotone" dataKey="calories" stroke="#FF7043" strokeWidth={2} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                <XAxis dataKey="day" stroke="#9ca3af" fontSize={12} tickLine={false} />
+                <YAxis stroke="#9ca3af" fontSize={12} tickLine={false} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#0f172a',
+                    borderColor: 'rgba(255,255,255,0.12)',
+                    borderRadius: '0.75rem',
+                    color: '#f3f4f6',
+                    fontSize: '0.875rem'
+                  }}
+                />
+                <Line type="monotone" dataKey="steps" stroke="#646cff" strokeWidth={2.5} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                <Line type="monotone" dataKey="calories" stroke="#f59e0b" strokeWidth={2.5} dot={{ r: 3 }} activeDot={{ r: 5 }} />
               </LineChart>
             </ResponsiveContainer>
           </motion.div>
 
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.1 }} className="bg-white/10 backdrop-blur-lg p-6 rounded-xl">
-            <h2 className="text-xl font-semibold mb-4">Hydration & Sleep Quality 💧😴</h2>
-            <ResponsiveContainer width="100%" height={250}>
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="pro-card p-6">
+            <h2 className="text-lg font-semibold text-white mb-4">Hydration & Sleep Quality</h2>
+            <ResponsiveContainer width="100%" height={260}>
               <BarChart data={weeklyProgress}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="day" stroke="#ccc" />
-                <YAxis stroke="#ccc" />
-                <Tooltip />
-                <Bar dataKey="hydration" fill="#4A90E2" />
-                <Bar dataKey="sleep" fill="#FF7043" />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                <XAxis dataKey="day" stroke="#9ca3af" fontSize={12} tickLine={false} />
+                <YAxis stroke="#9ca3af" fontSize={12} tickLine={false} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#0f172a',
+                    borderColor: 'rgba(255,255,255,0.12)',
+                    borderRadius: '0.75rem',
+                    color: '#f3f4f6',
+                    fontSize: '0.875rem'
+                  }}
+                />
+                <Bar dataKey="hydration" fill="#06b6d4" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="sleep" fill="#8b5cf6" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </motion.div>

@@ -61,19 +61,23 @@ const AthleteDashboard = () => {
     fetchAthleteData();
   }, []);
 
+  const currentMenuItem = menuItems.find((item) => item.id === activeSection) || menuItems[0];
+
   const renderContent = () => {
     if (loading) {
       return (
-        <div className="flex items-center justify-center h-full">
-          <div className="animate-spin rounded-full h-32 w-32 border-t-2 border-b-2 border-primary"></div>
+        <div className="flex flex-col items-center justify-center h-[60vh] gap-4">
+          <div className="animate-spin rounded-full h-14 w-14 border-2 border-white/10 border-t-primary"></div>
+          <p className="text-sm text-gray-400 tracking-wide">Loading athlete workspace...</p>
         </div>
       );
     }
 
     if (!athleteData) {
       return (
-        <div className="flex items-center justify-center h-full">
-          <p className="text-xl text-gray-400">No athlete data found</p>
+        <div className="pro-card p-10 text-center max-w-md mx-auto mt-16">
+          <p className="text-lg font-semibold text-gray-200 mb-1">No athlete data found</p>
+          <p className="text-sm text-gray-400">Complete your onboarding profile to populate telemetry and insights.</p>
         </div>
       );
     }
@@ -109,20 +113,46 @@ const AthleteDashboard = () => {
   };
 
   return (
-    <div className="flex h-screen bg-dark overflow-hidden">
+    <div className="flex h-screen bg-dark text-gray-100 overflow-hidden">
       <Sidebar
         menuItems={menuItems}
         activeSection={activeSection}
         onSectionChange={setActiveSection}
       />
-      
-      <main className="flex-1 overflow-y-auto">
+
+      <main className="flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top_right,_rgba(100,108,255,0.10),_transparent_50%)]">
+        {/* Sticky Top Workspace Header */}
+        <header className="sticky top-0 z-20 px-8 py-4 bg-dark/80 backdrop-blur-xl border-b border-white/[0.06] flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-medium uppercase tracking-wider text-gray-500">Athlete Hub</span>
+            <span className="text-gray-600">/</span>
+            <span className="text-sm font-semibold text-white">{currentMenuItem.label}</span>
+          </div>
+          {athleteData && (
+            <div className="flex items-center gap-3">
+              <span className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Live Telemetry Ready
+              </span>
+              <div className="flex items-center gap-2.5 pl-3 border-l border-white/[0.08]">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-xs font-bold text-white">
+                  {(athleteData.name || 'A').charAt(0).toUpperCase()}
+                </div>
+                <div className="hidden md:block text-left">
+                  <p className="text-xs font-semibold text-white leading-none">{athleteData.name}</p>
+                  <p className="text-[11px] text-gray-400 mt-0.5">{athleteData.sport} • {athleteData.position}</p>
+                </div>
+              </div>
+            </div>
+          )}
+        </header>
+
         <motion.div
           key={activeSection}
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -20 }}
-          className="p-8"
+          transition={{ duration: 0.2 }}
+          className="p-6 md:p-8 max-w-7xl mx-auto"
         >
           {renderContent()}
         </motion.div>

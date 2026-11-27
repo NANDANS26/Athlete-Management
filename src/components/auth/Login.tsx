@@ -100,21 +100,26 @@ const Login = () => {
       />
 
       <motion.div
-        initial={{ opacity: 0, scale: 0.8 }}
+        initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.8, ease: 'easeOut' }}
-        className={`relative bg-black/50 p-10 rounded-3xl backdrop-blur-lg w-full max-w-md mx-4 
-          ${isShaking ? 'animate-shake' : ''} shadow-2xl hover:shadow-blue-500/40 
-          transition-all duration-300 transform hover:-translate-y-2 border border-white/10`}
+        transition={{ duration: 0.5, ease: 'easeOut' }}
+        className={`relative pro-card p-8 md:p-10 w-full max-w-md mx-4 
+          ${isShaking ? 'animate-shake' : ''} shadow-2xl border border-white/10`}
       >
-        <motion.h2
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, delay: 0.2 }}
-          className="text-4xl font-bold text-center mb-8 text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-cyan-400"
-        >
-          Welcome Back! 🚀
-        </motion.h2>
+        <div className="text-center mb-8">
+          <span className="inline-block px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider bg-primary/15 text-indigo-300 border border-primary/25 mb-3">
+            Athlete Management Platform
+          </span>
+          <motion.h2
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.1 }}
+            className="text-3xl font-bold text-white"
+          >
+            Welcome Back
+          </motion.h2>
+          <p className="text-sm text-gray-400 mt-1">Sign in to access your performance or scouting hub</p>
+        </div>
 
         <AnimatePresence>
           {error && (
@@ -122,85 +127,73 @@ const Login = () => {
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              className="bg-red-500/20 text-red-200 p-3 rounded-lg mb-4 text-center"
+              className="bg-red-500/15 border border-red-500/30 text-red-200 p-3 rounded-xl mb-5 text-sm text-center"
             >
               {error}
             </motion.div>
           )}
         </AnimatePresence>
 
-        <form onSubmit={handleEmailLogin} className="space-y-6">
-          <motion.div
-            initial={{ opacity: 0, x: -50 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.8, delay: 0.3 }}
-            className="relative"
-          >
-            <FaEnvelope className="absolute left-3 top-1/2 -translate-y-1/2 text-blue-400" />
+        <form onSubmit={handleEmailLogin} className="space-y-5">
+          <div className="relative">
+            <FaEnvelope className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email"
+              placeholder="Email address"
               required
-              className="w-full bg-black/20 rounded-lg py-3 px-10 text-white placeholder-blue-300 
-                focus:ring-2 focus:ring-blue-500 focus:bg-black/30 transition-all duration-300"
+              className="pro-input pl-10 py-3"
               disabled={isLoading}
             />
-          </motion.div>
+          </div>
 
-          <motion.div
-            initial={{ opacity: 0, x: 50 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.8, delay: 0.4 }}
-            className="relative"
-          >
-            <FaLock className="absolute left-3 top-1/2 -translate-y-1/2 text-blue-400" />
+          <div className="relative">
+            <FaLock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password"
               required
-              className="w-full bg-black/20 rounded-lg py-3 px-10 text-white placeholder-blue-300 
-                focus:ring-2 focus:ring-blue-500 focus:bg-black/30 transition-all duration-300"
+              className="pro-input pl-10 pr-10 py-3"
               disabled={isLoading}
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-400 hover:text-blue-200 transition-colors"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200 transition-colors"
               disabled={isLoading}
             >
               {showPassword ? <FaEyeSlash /> : <FaEye />}
             </button>
-          </motion.div>
+          </div>
 
-          <div className="flex items-center justify-between text-sm">
-            <label className="flex items-center text-blue-300">
-              <input type="checkbox" className="mr-2 accent-blue-500" />
+          <div className="flex items-center justify-between text-xs sm:text-sm">
+            <label className="flex items-center text-gray-300 cursor-pointer">
+              <input type="checkbox" className="mr-2 rounded border-white/20 accent-primary" />
               Remember me
             </label>
-            <a href="#" className="text-blue-400 hover:text-blue-200 transition-colors">
+            <a href="#" className="text-indigo-400 hover:text-indigo-300 transition-colors">
               Forgot Password?
             </a>
           </div>
 
           <motion.button
             type="submit"
-            whileHover={{ scale: 1.05, boxShadow: '0px 0px 12px rgba(59, 130, 246, 0.8)' }}
-            whileTap={{ scale: 0.95 }}
-            className="w-full bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 
-              text-white py-3 rounded-lg font-semibold transition-all duration-300 cursor-pointer"
+            whileHover={{ scale: 1.01 }}
+            whileTap={{ scale: 0.99 }}
+            className="w-full pro-btn-primary py-3 text-base cursor-pointer"
             disabled={isLoading}
           >
             {isLoading ? 'Logging in...' : 'Log In'}
           </motion.button>
         </form>
 
-        <p className="mt-8 text-center text-blue-300">
+        <p className="mt-7 text-center text-sm text-gray-400">
           New to our platform?{' '}
-          <button onClick={() => navigate('/signup')} className="text-blue-400 hover:text-blue-200 transition-colors">
+          <button onClick={() => navigate('/signup')} className="text-indigo-400 hover:text-indigo-300 font-medium transition-colors">
             Sign up here
           </button>
         </p>
