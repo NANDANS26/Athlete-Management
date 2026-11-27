@@ -4,7 +4,7 @@
 **Assessment Date:** 2026-11-27T07:34:00Z  
 **Target Release:** `v1.0.0-rc1`  
 **Target Commit:** `49698ea`  
-**Overall Staging Acceptance Verdict:** **STAGING ACCEPTANCE CONDITIONALLY BLOCKED (PENDING HOST PROVISIONING & RESTORE VERIFICATION)**  
+**Overall Staging Acceptance Verdict:** **STAGING ACCEPTANCE BLOCKED (PENDING HOST PROVISIONING & RESTORE VERIFICATION)**  
 
 ---
 
@@ -39,7 +39,7 @@ In strict accordance with Stage 9 instructions, each technical requirement is ca
 | **Security** | Raw payload diagnostic access gating | Automated HTTP test | **PASS** | Gated to athlete owner and admin; recruiters get 403. |
 | **Security** | Administrative audit logging | Table `audit_logs` query | **PASS** | Immutable audit record created on administrative access. |
 | **Data Privacy** | Recursive token & PII redaction | `SyncEngine` unit test | **PASS** | Tokens, secrets, passwords, emails scrubbed to `[REDACTED]`. |
-| **Data Privacy** | Unstructured free-text PII handling | Empirical payload audit | **NOT APPLICABLE / LIMITATION** | Key-based scrubbing cannot guarantee clean free-text fields. |
+| **Data Privacy** | Unstructured free-text PII handling | Empirical payload audit | **NOT VERIFIED** | Key-based scrubbing cannot guarantee clean free-text fields; comprehensive free-text PII detection is not implemented or verified. |
 | **Data Privacy** | Automated data retention purge | Systemd / cron inspection | **BLOCKED** | `purge_expired_rejections` implemented but unscheduled natively. |
 | **Integrations** | Strava API ingestion | Adapter & mock flow | **PASS (BRIDGE)** | Contract bridge verified. Live sandbox awaits developer keys. |
 | **Integrations** | Apple HealthKit ingestion | Mobile bridge endpoint | **PASS (BRIDGE)** | JSON export bridge verified. No native iOS app bundled. |
@@ -67,12 +67,12 @@ The release candidate **CANNOT be marked as staging-accepted** due to the follow
 ========================================================================================
                           OVERALL ACCEPTANCE GATE VERDICT                               
 ========================================================================================
-Verdict:     STAGING ACCEPTANCE CONDITIONALLY BLOCKED
+Verdict:     STAGING ACCEPTANCE BLOCKED
 Version:     v1.0.0-rc1
 Commit:      49698ea
-Explanation: While code quality, security RBAC, and performance benchmarks PASS with
-             flying colors, staging acceptance cannot be certified until physical
-             staging infrastructure is provisioned and database restore is verified.
+Explanation: While code quality, security RBAC, and local ASGI performance benchmarks PASS,
+             staging acceptance remains BLOCKED until an actual staging server is
+             provisioned and the database restore drill is executed successfully.
              DO NOT MARK AS PRODUCTION READY.
 ========================================================================================
 ```

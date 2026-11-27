@@ -28,7 +28,7 @@ This report presents the empirical performance benchmarks executed against the A
 - **Host Hardware:** 12 Logical Cores (x86_64 AMD64), 16 GB Physical RAM, NVMe SSD storage.
 - **Python Runtime:** Python 3.11.9 (CPython) with FastAPI 0.115.0 and SQLAlchemy 2.0.36.
 - **Database Engine:** PostgreSQL 18.0 on localhost:5432 with 53 tables.
-- **Harness Mechanism:** `ThreadPoolExecutor` simulating parallel client workers against the application runtime.
+- **Harness Mechanism:** Local Python `ThreadPoolExecutor` invoking `fastapi.testclient.TestClient(app)` over in-process ASGI transport (no TCP sockets, no Nginx reverse proxy, and no remote staging HTTP network latency).
 - **Warm-up Protocol:** 5 unrecorded warm-up iterations executed per endpoint before metrics recording.
 
 ---

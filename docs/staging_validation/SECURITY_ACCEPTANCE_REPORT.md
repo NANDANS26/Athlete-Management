@@ -63,13 +63,12 @@ The recursive scrubbing engine was audited against complex nested dictionaries, 
 - **Nested Dictionary Test:** Successfully traversed into `metrics.session_password` and redacted value to `[REDACTED]`.
 - **Array Traversal Test:** Successfully traversed into `records[0].access_token` and redacted value to `[REDACTED]`.
 
-### Critical Limitations Identified
-1. **Key Substring Matching Sensitivity:**
-   - The key set includes `"credentials"` (plural). When tested with singular key `"credential_ref"`, substring matching failed to redact because `"credentials"` is not a substring of `"credential_ref"`.
-   - *Recommendation:* Extend sensitive key terms to include `"credential"`, `"cred"`, `"auth"`, and `"pass"`.
+### Targeted Key Set Update & Remaining Limitations
+1. **Key Substring Matching Sensitivity (Fixed for `credential`):**
+   - During initial testing, `SENSITIVE_PAYLOAD_KEYS` contained `"credentials"` (plural), which missed `"credential_ref"` (singular). `"credential"` has now been added to `SyncEngine.SENSITIVE_PAYLOAD_KEYS` in `backend/app/integrations/sync.py` without introducing indiscriminate substrings.
 2. **Unstructured Free-Text Limitation:**
    - When sensitive PII is embedded inside free-text comments (e.g. `free_text_notes: "Athlete email is athlete@olympics.org"`), the key `free_text_notes` is not flagged, and the plain-text email is retained.
-   - *Engineering Disclosure:* Key-based redaction cannot guarantee complete PII removal from free-text fields. Regex-based PII masking or NLP entity recognition would be required for unstructured vendor notes.
+   - *Engineering Disclosure:* Structured key-based redaction cannot guarantee complete PII removal from free-text fields or unexpected vendor payload structures. Comprehensive free-text PII detection is not implemented.
 
 ---
 

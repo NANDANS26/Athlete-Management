@@ -30,7 +30,7 @@ class SyncEngine:
     SENSITIVE_PAYLOAD_KEYS = {
         "access_token", "refresh_token", "token", "authorization", "bearer",
         "secret", "client_secret", "password", "email", "phone", "ssn",
-        "api_key", "credentials", "id_token"
+        "api_key", "credential", "credentials", "id_token"
     }
 
     @classmethod

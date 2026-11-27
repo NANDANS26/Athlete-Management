@@ -133,9 +133,10 @@ APP_NAME=Athlete Management Platform (Staging)
 SECRET_KEY=${SECRET_KEY}
 JWT_SECRET_KEY=${JWT_SECRET}
 DATABASE_URL=postgresql://athlete_staging:<PASSWORD>@localhost:5432/athlete_mgmt_staging
-CORS_ORIGINS=["https://staging.athlete-management.internal"]
+CORS_ORIGINS=["https://<STAGING_FQDN>"]
 METRICS_ENABLED=True
 METRICS_HTTP_AUTH_TOKEN=${METRICS_TOKEN}
+METRICS_ALLOWED_IPS=["127.0.0.1","<PROMETHEUS_SCRAPE_IP>"]
 EOF
 chmod 600 .env
 ```
@@ -193,20 +194,32 @@ sudo systemctl status athlete-staging.service
 ```
 
 ### Step 8: Nginx Reverse Proxy & TLS Configuration
+
+Choose **one** of the two valid TLS provisioning models below:
+- **Option A — Publicly Registered DNS Hostname (Let's Encrypt / Public CA):**
+  Use a real public DNS hostname (e.g., `staging.example.com`) resolvable via public DNS and issue certificates via Certbot / Let's Encrypt ACME (`/etc/letsencrypt/live/<PUBLIC_STAGING_FQDN>/...`).
+- **Option B — Internal-Only Hostname (Private / Enterprise CA):**
+  Let's Encrypt **cannot** issue certificates for `.internal` or private-only domains. If using an internal hostname (e.g., `staging.athlete-management.internal`), issue and install certificates signed by an organizational Private Certificate Authority (`/etc/ssl/private-ca/<INTERNAL_FQDN>/...`) and distribute the Private CA root certificate to staging clients.
+
 Create `/etc/nginx/sites-available/athlete-staging`:
 ```nginx
 server {
     listen 80;
-    server_name staging.athlete-management.internal;
+    server_name <STAGING_FQDN>;
     return 301 https://$host$request_uri;
 }
 
 server {
     listen 443 ssl http2;
-    server_name staging.athlete-management.internal;
+    server_name <STAGING_FQDN>;
 
-    ssl_certificate /etc/letsencrypt/live/staging.athlete-management.internal/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/staging.athlete-management.internal/privkey.pem;
+    # Option A (Public FQDN + Let's Encrypt):
+    # ssl_certificate /etc/letsencrypt/live/<STAGING_FQDN>/fullchain.pem;
+    # ssl_certificate_key /etc/letsencrypt/live/<STAGING_FQDN>/privkey.pem;
+    # Option B (Internal FQDN + Private CA):
+    ssl_certificate /etc/ssl/private-ca/<STAGING_FQDN>/fullchain.pem;
+    ssl_certificate_key /etc/ssl/private-ca/<STAGING_FQDN>/privkey.pem;
+
     ssl_protocols TLSv1.3 TLSv1.2;
     ssl_ciphers HIGH:!aNULL:!MD5;
 
@@ -236,11 +249,20 @@ server {
         proxy_read_timeout 60s;
     }
 
-    # Protected Metrics
+    # Protected Metrics (Defense-in-depth: Nginx IP allowlist + App Bearer/X-Metrics-Token + App IP check)
     location /metrics {
+        allow 127.0.0.1;
+        allow <PROMETHEUS_SCRAPE_IP>;
+        deny all;
+
         proxy_pass http://127.0.0.1:8000/metrics;
+        proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass_header Authorization;
+        proxy_pass_header X-Metrics-Token;
     }
 }
 ```
@@ -258,8 +280,9 @@ sudo systemctl restart nginx
 ```bash
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
-sudo ufw allow 22/tcp      # SSH (restricted to corporate/VPN IPs)
-sudo ufw allow 80/tcp      # HTTP ACME challenge
+# Restrict SSH strictly to trusted admin/VPN CIDR (never open 22/tcp globally)
+sudo ufw allow from <TRUSTED_ADMIN_CIDR> to any port 22 proto tcp
+sudo ufw allow 80/tcp      # HTTP redirect / ACME challenge (if using Option A public DNS)
 sudo ufw allow 443/tcp     # HTTPS Staging Traffic
 sudo ufw enable
 ```
