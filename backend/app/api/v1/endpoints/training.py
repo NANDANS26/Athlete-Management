@@ -9,7 +9,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import select, desc, func
+from sqlalchemy import select, desc, func, or_
 
 from backend.app.database.session import get_db
 from backend.app.database.models.user import User
@@ -30,6 +30,9 @@ router = APIRouter(prefix="/training", tags=["Training & Workouts"])
 
 
 def check_training_access(athlete_id: uuid.UUID, current_user: User, db: Session) -> None:
+    if "admin" in current_user.role_names:
+        return
+
     profile = db.scalars(select(AthleteProfile).where(AthleteProfile.user_id == current_user.id)).first()
     if profile and profile.id == athlete_id:
         return
@@ -43,7 +46,10 @@ def check_training_access(athlete_id: uuid.UUID, current_user: User, db: Session
             AthleteRecruiterAccess.athlete_id == athlete_id,
             AthleteRecruiterAccess.recruiter_id == recruiter.id,
             AthleteRecruiterAccess.status == "approved",
-            AthleteRecruiterAccess.expires_at > datetime.now(timezone.utc),
+            or_(
+                AthleteRecruiterAccess.expires_at.is_(None),
+                AthleteRecruiterAccess.expires_at > datetime.now(timezone.utc),
+            ),
         )
     ).first()
     if not consent or consent.scope not in ("full", "training"):

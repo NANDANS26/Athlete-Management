@@ -10,7 +10,7 @@ from typing import Optional, Dict, Any, List
 import uuid
 from fastapi import APIRouter, Depends, Query, Path, status
 from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy import select, or_
 
 from backend.app.database.session import get_db
 from backend.app.database.models.user import User
@@ -63,12 +63,16 @@ def verify_athlete_access(
         if not recruiter_profile:
             raise ForbiddenException("Recruiter profile not registered.")
 
-        # Check explicit athlete consent
+        # Check explicit athlete consent (approved and unexpired)
         access_grant = db.scalars(
             select(AthleteRecruiterAccess).where(
                 AthleteRecruiterAccess.athlete_id == athlete_id,
                 AthleteRecruiterAccess.recruiter_id == recruiter_profile.id,
                 AthleteRecruiterAccess.status == "approved",
+                or_(
+                    AthleteRecruiterAccess.expires_at.is_(None),
+                    AthleteRecruiterAccess.expires_at > datetime.now(timezone.utc),
+                ),
             )
         ).first()
 

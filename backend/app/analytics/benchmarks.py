@@ -8,7 +8,7 @@ from typing import Dict, Any, List, Optional
 import uuid
 import numpy as np
 from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from backend.app.database.models.athlete import AthleteProfile
 from backend.app.database.models.performance import PerformanceRecord
@@ -31,18 +31,18 @@ class BenchmarkEngine:
         if not profile:
             return []
 
+        sport_name = profile.sport if profile.sport else "All Sports"
         sport_profile = db.scalars(
             select(AthleteSportProfile).where(AthleteSportProfile.athlete_id == athlete_id)
         ).first()
 
         sport_id = sport_profile.sport_id if sport_profile else None
-        sport_name = "All Sports"
         if sport_id:
             sport_obj = db.get(Sport, sport_id)
             if sport_obj:
                 sport_name = sport_obj.name
 
-        # 2. Retrieve athlete's latest verified performance records
+        # 2. Retrieve athlete's performance records and identify personal best per test
         my_records = db.scalars(
             select(PerformanceRecord)
             .where(PerformanceRecord.athlete_id == athlete_id)
@@ -53,19 +53,34 @@ class BenchmarkEngine:
         for r in my_records:
             if r.test_name not in unique_tests:
                 unique_tests[r.test_name] = r
+            else:
+                is_lower = any(kw in r.test_name.lower() for kw in cls.LOWER_IS_BETTER_KEYWORDS)
+                current_best = unique_tests[r.test_name]
+                if is_lower and r.metric_value < current_best.metric_value:
+                    unique_tests[r.test_name] = r
+                elif not is_lower and r.metric_value > current_best.metric_value:
+                    unique_tests[r.test_name] = r
 
         results: List[Dict[str, Any]] = []
 
-        # 3. For each test, query the peer empirical cohort
+        # 3. For each test, query the peer empirical cohort with distinct athlete aggregation
         for test_name, my_rec in unique_tests.items():
-            query = select(PerformanceRecord.metric_value).where(
-                PerformanceRecord.test_name == test_name,
-                PerformanceRecord.athlete_id != athlete_id,  # Peers
-            )
-            peer_values = list(db.scalars(query).all())
-
-            cohort_size = len(peer_values) + 1  # Peers + self
             is_lower_better = any(kw in test_name.lower() for kw in cls.LOWER_IS_BETTER_KEYWORDS)
+            agg_func = func.min(PerformanceRecord.metric_value) if is_lower_better else func.max(PerformanceRecord.metric_value)
+
+            # Deduplicate by athlete_id: each eligible peer athlete contributes their single best valid record
+            peer_query = (
+                select(agg_func)
+                .where(
+                    PerformanceRecord.test_name == test_name,
+                    PerformanceRecord.unit == my_rec.unit,
+                    PerformanceRecord.athlete_id != athlete_id,  # Distinct peers
+                )
+                .group_by(PerformanceRecord.athlete_id)
+            )
+            peer_values = [float(v) for v in db.scalars(peer_query).all() if v is not None]
+
+            cohort_size = len(peer_values) + 1  # Distinct peers + self
 
             if cohort_size < cls.MINIMUM_COHORT_SIZE:
                 results.append({

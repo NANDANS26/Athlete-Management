@@ -152,7 +152,10 @@ def get_scouting_athlete_detail(
                 AthleteRecruiterAccess.athlete_id == athlete_id,
                 AthleteRecruiterAccess.recruiter_id == recruiter.id,
                 AthleteRecruiterAccess.status == "approved",
-                AthleteRecruiterAccess.expires_at > datetime.now(timezone.utc),
+                or_(
+                    AthleteRecruiterAccess.expires_at.is_(None),
+                    AthleteRecruiterAccess.expires_at > datetime.now(timezone.utc),
+                ),
             )
         ).first()
         if consent and consent.scope in ("full", "medical"):
