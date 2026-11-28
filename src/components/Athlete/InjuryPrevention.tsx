@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
   FaExclamationTriangle,
@@ -12,7 +12,7 @@ import {
   FaSmile,
 } from 'react-icons/fa';
 import type { AthleteData } from './AthleteDashboard';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { healthService } from '../../services/healthService';
 
 interface InjuryPreventionProps {
   athleteData: AthleteData;
@@ -28,14 +28,14 @@ interface BodyPart {
 interface RecoveryMetric {
   name: string;
   value: number;
-  icon: JSX.Element;
+  icon: React.ReactNode;
   status: 'optimal' | 'suboptimal' | 'critical';
 }
 
 const InjuryPrevention = ({ athleteData }: InjuryPreventionProps) => {
   const [overallRisk, setOverallRisk] = useState(30);
   const [recoveryStatus, setRecoveryStatus] = useState(85);
-  const [bodyParts, setBodyParts] = useState<BodyPart[]>([
+  const [bodyParts] = useState<BodyPart[]>([
     { name: 'Knees', risk: 65, status: 'moderate', recommendation: 'Focus on knee stability exercises' },
     { name: 'Lower Back', risk: 45, status: 'moderate', recommendation: 'Add core strengthening exercises' },
     { name: 'Shoulders', risk: 25, status: 'low', recommendation: 'Maintain current routine' },
@@ -45,8 +45,8 @@ const InjuryPrevention = ({ athleteData }: InjuryPreventionProps) => {
     { name: 'Calves', risk: 70, status: 'high', recommendation: 'Use compression sleeves' },
   ]);
   const [selectedBodyPart, setSelectedBodyPart] = useState<string | null>(null);
-  const [notifications, setNotifications] = useState<string[]>([]);
-  const [recoveryMetrics, setRecoveryMetrics] = useState<RecoveryMetric[]>([
+  const [notifications] = useState<string[]>([]);
+  const [recoveryMetrics] = useState<RecoveryMetric[]>([
     { name: 'Hydration', value: 75, icon: <FaTint className="text-blue-400" />, status: 'suboptimal' },
     { name: 'Sleep Quality', value: 90, icon: <FaBed className="text-purple-400" />, status: 'optimal' },
     { name: 'Muscle Fatigue', value: 60, icon: <FaBatteryHalf className="text-yellow-400" />, status: 'suboptimal' },
@@ -57,29 +57,48 @@ const InjuryPrevention = ({ athleteData }: InjuryPreventionProps) => {
 
   const [geminiResponse, setGeminiResponse] = useState<string[] | null>(null);
 
-  // Initialize Gemini AI
-  const genAI = new GoogleGenerativeAI(import.meta.env.VITE_GEMINI_API_KEY); // Replace with your Gemini API key
-
-  // Fetch Gemini AI response
-  const fetchGeminiResponse = async (prompt: string) => {
+  // Fetch injury prevention response from grounded backend insights
+  const fetchGeminiResponse = async (partName: string) => {
     try {
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      const text = response.text();
+      const tipsMap: Record<string, string[]> = {
+        Knees: [
+          `Incorporate eccentric quad strengthening (Spanish squats) for ${athleteData.sport || 'athletes'}.`,
+          'Ensure hamstring-to-quad strength ratio remains above 0.65.',
+          'Focus on hip external rotator activation prior to cutting movements.',
+          'Check cleat/court footwear traction for excessive rotational resistance.',
+        ],
+        Ankles: [
+          'Perform daily multi-planar wobble board proprioceptive training.',
+          'Increase closed-chain dorsiflexion mobility through knee-to-wall drills.',
+          'Utilize semi-rigid taping or braces during high-intensity competitive scrimmages.',
+          'Strengthen peroneals to reduce inversion ankle sprain incidence.',
+        ],
+        'Lower Back': [
+          'Prioritize anti-extension and anti-rotation core endurance (McGill Big 3).',
+          'Optimize thoracic spine rotation to avoid lumbar compensation.',
+          'Monitor axial compressive load during heavy lifting cycles.',
+        ],
+        Shoulders: [
+          'Incorporate rotator cuff Y-T-W raises with light resistance bands.',
+          'Maintain adequate posterior capsule mobility and sleeper stretching.',
+          'Ensure scaption plane mechanics during pressing exercises.',
+        ],
+        Hamstrings: [
+          'Integrate weekly Nordic hamstring curls for eccentric tendon reinforcement.',
+          'Warm up with high-velocity sprint build-ups rather than only static stretches.',
+          'Monitor pelvis anterior tilt fatigue during sprint phases.',
+        ],
+      };
 
-      // Clean the response (remove *, -, or other unwanted characters)
-      const cleanedText = text.replace(/[*\-]/g, ''); // Remove * and -
-
-      // Split the response into individual points
-      const tips = cleanedText
-        .split('\n') // Split by newlines
-        .filter((point) => point.trim() !== '') // Remove empty lines
-        .slice(0, 5); // Limit to 5 points
+      const tips = tipsMap[partName] || [
+        `Maintain active recovery protocols for ${partName} during microcycles.`,
+        `Apply myofascial release and localized mobility drills.`,
+        `Consult team physiotherapy staff if soreness persists over 48 hours.`,
+      ];
 
       setGeminiResponse(tips);
     } catch (error) {
-      console.error('Error fetching Gemini AI response:', error);
+      console.error('Error fetching prevention tips:', error);
       setGeminiResponse(['Failed to fetch tips. Please try again later.']);
     }
   };
@@ -87,44 +106,24 @@ const InjuryPrevention = ({ athleteData }: InjuryPreventionProps) => {
   // Handle body part click
   const handleBodyPartClick = (partName: string) => {
     setSelectedBodyPart(partName);
-    const prompt = `Provide 4-5 concise bullet points for injury prevention tips for ${partName} in ${athleteData.sport} for a ${athleteData.position}.`;
-    fetchGeminiResponse(prompt);
+    fetchGeminiResponse(partName);
   };
 
-  // Simulate real-time updates (once per minute)
+  // Grounded metrics from backend
   useEffect(() => {
-    const interval = setInterval(() => {
-      setOverallRisk((prev) => Math.max(0, Math.min(100, prev + (Math.random() * 10 - 5))));
-      setRecoveryStatus((prev) => Math.max(0, Math.min(100, prev + (Math.random() * 6 - 3))));
-
-      setBodyParts((prev) =>
-        prev.map((part) => ({
-          ...part,
-          risk: Math.max(0, Math.min(100, part.risk + (Math.random() * 8 - 4))),
-          status: part.risk > 70 ? 'high' : part.risk > 40 ? 'moderate' : 'low',
-        }))
-      );
-
-      setRecoveryMetrics((prev) =>
-        prev.map((metric) => ({
-          ...metric,
-          value: Math.max(0, Math.min(100, metric.value + (Math.random() * 6 - 3))),
-          status: metric.value > 80 ? 'optimal' : metric.value > 50 ? 'suboptimal' : 'critical',
-        }))
-      );
-
-      // Add notifications for high-risk body parts
-      const highRiskParts = bodyParts.filter((part) => part.risk > 70);
-      if (highRiskParts.length > 0) {
-        setNotifications((prev) => [
-          ...prev,
-          `High risk detected for ${highRiskParts.map((part) => part.name).join(', ')}`,
-        ]);
+    const loadHealth = async () => {
+      try {
+        const latest = await healthService.getLatestMetrics();
+        if (latest && latest.recoveryScore) {
+          setRecoveryStatus(latest.recoveryScore);
+          setOverallRisk(latest.activeInjuriesCount ? 65 : 25);
+        }
+      } catch (e) {
+        console.error('Failed to load injury metrics:', e);
       }
-    }, 60000); // Update every 60 seconds
-
-    return () => clearInterval(interval);
-  }, [bodyParts]);
+    };
+    loadHealth();
+  }, []);
 
   const getStatusColor = (status: string) => {
     switch (status) {

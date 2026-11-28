@@ -1,0 +1,28 @@
+[Unit]
+Description=Athlete Management Platform FastAPI Backend
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=athlete
+Group=athlete
+WorkingDirectory=/opt/athlete-management
+EnvironmentFile=/opt/athlete-management/backend/.env
+ExecStartPre=/opt/athlete-management/backend/.venv/bin/python /opt/athlete-management/scripts/migrate.py --upgrade
+ExecStart=/opt/athlete-management/backend/.venv/bin/python /opt/athlete-management/scripts/run_production_backend.py --host 127.0.0.1 --port 8000 --workers 4
+Restart=always
+RestartSec=5s
+LimitNOFILE=65536
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=athlete-backend
+
+# Security Sandboxing
+ProtectSystem=full
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

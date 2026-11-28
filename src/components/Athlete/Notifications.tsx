@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaBell, FaRobot, FaTrophy, FaRunning, FaExclamationTriangle, FaCheck, FaTimes, FaTrash } from 'react-icons/fa';
 import { AthleteData } from './AthleteDashboard'; // Adjust the import path as needed
+import { notificationService } from '../../services/notificationService';
 
 interface NotificationsProps {
   athleteData: AthleteData;
@@ -33,141 +34,32 @@ const Notifications = ({ athleteData }: NotificationsProps) => {
   const [selectedNotification, setSelectedNotification] = useState<Notification | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  // Simulate fetching notifications from Firebase
+  // Fetch notifications from PostgreSQL API
   useEffect(() => {
-    const mockNotifications: Notification[] = [
-      // AI Insights
-      {
-        id: '1',
-        type: 'ai',
-        title: 'AI Training Optimization Available',
-        description: `Hi ${athleteData.name}, based on your recent performance data, we've generated new training recommendations to improve your speed and agility.`,
-        timestamp: new Date(),
-        read: false,
-        priority: 'high',
-        actions: {
-          primary: {
-            label: 'View Recommendations',
-            action: () => console.log('Viewing AI recommendations')
-          }
+    const fetchNotifications = async () => {
+      try {
+        const remote = await notificationService.getNotifications();
+        if (remote && remote.length > 0) {
+          const mapped: Notification[] = remote.map(n => ({
+            id: n.id,
+            type: (n.category as any) || 'ai',
+            title: n.title,
+            description: n.message,
+            timestamp: new Date(n.createdAt),
+            read: n.isRead,
+            priority: 'medium',
+          }));
+          setNotifications(mapped);
+          setUnreadCount(mapped.filter(n => !n.read).length);
+        } else {
+          setNotifications([]);
+          setUnreadCount(0);
         }
-      },
-      {
-        id: '2',
-        type: 'ai',
-        title: 'New Performance Analysis',
-        description: `Your latest performance metrics have been analyzed, ${athleteData.name}. Check out the detailed report for insights.`,
-        timestamp: new Date(Date.now() - 86400000), // 1 day ago
-        read: false,
-        priority: 'medium',
-        actions: {
-          primary: {
-            label: 'View Report',
-            action: () => console.log('Viewing performance report')
-          }
-        }
-      },
-      // Recruitment
-      {
-        id: '3',
-        type: 'recruitment',
-        title: 'New Contract Offer',
-        description: `${athleteData.name}, Elite Sports Club has shown interest in your profile and submitted a contract offer.`,
-        timestamp: new Date(Date.now() - 3600000), // 1 hour ago
-        read: false,
-        priority: 'high',
-        actions: {
-          primary: {
-            label: 'View Offer',
-            action: () => console.log('Viewing contract offer')
-          },
-          secondary: {
-            label: 'Decline',
-            action: () => console.log('Declining offer')
-          }
-        }
-      },
-      {
-        id: '4',
-        type: 'recruitment',
-        title: 'Scout Interest',
-        description: `A talent scout from Global Sports Agency has viewed your profile, ${athleteData.name}.`,
-        timestamp: new Date(Date.now() - 172800000), // 2 days ago
-        read: false,
-        priority: 'medium',
-        actions: {
-          primary: {
-            label: 'View Details',
-            action: () => console.log('Viewing scout details')
-          }
-        }
-      },
-      // Training
-      {
-        id: '5',
-        type: 'training',
-        title: 'New Workout Plan',
-        description: `${athleteData.name}, your coach has uploaded a new workout plan tailored to your goals.`,
-        timestamp: new Date(Date.now() - 7200000), // 2 hours ago
-        read: false,
-        priority: 'medium',
-        actions: {
-          primary: {
-            label: 'View Plan',
-            action: () => console.log('Viewing workout plan')
-          }
-        }
-      },
-      {
-        id: '6',
-        type: 'training',
-        title: 'Training Session Reminder',
-        description: `You have a scheduled training session tomorrow at 10:00 AM, ${athleteData.name}. Don’t forget!`,
-        timestamp: new Date(Date.now() - 43200000), // 12 hours ago
-        read: false,
-        priority: 'low',
-        actions: {
-          primary: {
-            label: 'View Schedule',
-            action: () => console.log('Viewing training schedule')
-          }
-        }
-      },
-      // Injury Alerts
-      {
-        id: '7',
-        type: 'injury',
-        title: 'High Fatigue Warning',
-        description: `Our AI has detected elevated fatigue levels, ${athleteData.name}. Consider reducing training intensity for the next 48 hours.`,
-        timestamp: new Date(Date.now() - 7200000), // 2 hours ago
-        read: false,
-        priority: 'medium',
-        actions: {
-          primary: {
-            label: 'View Recovery Plan',
-            action: () => console.log('Viewing recovery plan')
-          }
-        }
-      },
-      {
-        id: '8',
-        type: 'injury',
-        title: 'Injury Risk Detected',
-        description: `Your recent training data suggests a higher risk of injury, ${athleteData.name}. Please consult your physiotherapist.`,
-        timestamp: new Date(Date.now() - 14400000), // 4 hours ago
-        read: false,
-        priority: 'high',
-        actions: {
-          primary: {
-            label: 'View Risk Report',
-            action: () => console.log('Viewing injury risk report')
-          }
-        }
+      } catch (err) {
+        console.warn('Failed to load notifications from backend:', err);
       }
-    ];
-
-    setNotifications(mockNotifications);
-    setUnreadCount(mockNotifications.filter(n => !n.read).length);
+    };
+    fetchNotifications();
   }, [athleteData]);
 
   const getTypeIcon = (type: string) => {

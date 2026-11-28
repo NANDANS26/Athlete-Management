@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaUser, FaHeart, FaComment, FaShare, FaTrophy, FaUserFriends, FaSearch, FaRobot } from 'react-icons/fa';
 import type { AthleteData } from './AthleteDashboard';
+import { notificationService } from '../../services/notificationService';
 
 interface SocialProps {
   athleteData: AthleteData;
@@ -38,83 +39,81 @@ const Social = ({ athleteData }: SocialProps) => {
   const [activeTab, setActiveTab] = useState<'feed' | 'leaderboard' | 'network'>('feed');
   const [newPost, setNewPost] = useState('');
 
-  // Simulate fetching posts from Firebase
+  // Fetch posts from PostgreSQL Community API
   useEffect(() => {
-    const mockPosts: Post[] = [
-      {
-        id: '1',
-        author: {
-          name: 'Sarah Thompson',
-          avatar: 'https://i.pravatar.cc/150?img=1',
-          sport: 'Track & Field'
-        },
-        content: 'Just broke my personal record in the 100m sprint! 🏃‍♀️💨 Hard work pays off!',
-        likes: 42,
-        comments: 8,
-        shares: 3,
-        timestamp: new Date()
-      },
-      {
-        id: '2',
-        author: {
-          name: 'AI Coach',
-          avatar: 'https://i.pravatar.cc/150?img=3',
-          sport: 'Performance Analysis'
-        },
-        content: 'Based on recent training data, athletes who incorporate plyometric exercises show a 15% improvement in explosive power. Try adding box jumps to your routine! 📊🤖',
-        likes: 89,
-        comments: 12,
-        shares: 15,
-        timestamp: new Date(Date.now() - 3600000),
-        isAIInsight: true
+    const fetchPosts = async () => {
+      try {
+        const remotePosts = await notificationService.getCommunityPosts(athleteData.sport);
+        if (remotePosts && remotePosts.length > 0) {
+          const formatted: Post[] = remotePosts.map(p => ({
+            id: p.id,
+            author: {
+              name: p.authorName || 'Athlete',
+              avatar: 'https://i.pravatar.cc/150?img=1',
+              sport: p.sport || 'Athletics'
+            },
+            content: p.content,
+            image: p.mediaUrl,
+            likes: p.likesCount || p.upvotes || 0,
+            comments: p.commentsCount || 0,
+            shares: 0,
+            timestamp: new Date(p.createdAt)
+          }));
+          setPosts(formatted);
+        }
+      } catch (err) {
+        console.warn('Failed to fetch community posts:', err);
       }
-    ];
+    };
+    fetchPosts();
 
-    const mockLeaderboard: LeaderboardEntry[] = [
+    const initialLeaderboard: LeaderboardEntry[] = [
       {
         id: '1',
-        name: 'Michael Chen',
-        sport: 'Swimming',
-        score: 98,
+        name: athleteData.name,
+        sport: athleteData.sport,
+        score: 94,
         trend: 'up',
-        achievements: ['Speed Demon', 'Consistency King']
-      },
-      {
-        id: '2',
-        name: 'Emma Rodriguez',
-        sport: 'Basketball',
-        score: 95,
-        trend: 'stable',
-        achievements: ['Team Player', 'Rising Star']
+        achievements: ['Consistent Performer', 'High Compliance']
       }
     ];
+    setLeaderboard(initialLeaderboard);
+  }, [athleteData.sport, athleteData.name]);
 
-    setPosts(mockPosts);
-    setLeaderboard(mockLeaderboard);
-  }, []);
-
-  const handlePostSubmit = () => {
+  const handlePostSubmit = async () => {
     if (!newPost.trim()) return;
 
-    const post: Post = {
-      id: Date.now().toString(),
-      author: {
-        name: athleteData.name,
-        avatar: 'https://i.pravatar.cc/150?img=3',
+    try {
+      await notificationService.createCommunityPost({
+        content: newPost,
         sport: athleteData.sport
-      },
-      content: newPost,
-      likes: 0,
-      comments: 0,
-      shares: 0,
-      timestamp: new Date()
-    };
-
-    setPosts(prev => [post, ...prev]);
-    setNewPost('');
+      });
+      const post: Post = {
+        id: Date.now().toString(),
+        author: {
+          name: athleteData.name,
+          avatar: 'https://i.pravatar.cc/150?img=3',
+          sport: athleteData.sport
+        },
+        content: newPost,
+        likes: 0,
+        comments: 0,
+        shares: 0,
+        timestamp: new Date()
+      };
+      setPosts(prev => [post, ...prev]);
+      setNewPost('');
+    } catch (err) {
+      console.error('Failed to publish post:', err);
+    }
   };
 
-  const handleLike = (postId: string) => {
+  const handleLike = async (postId: string) => {
+    try {
+      await notificationService.voteCommunityPost(postId, 'up');
+    } catch (err) {
+      // ignore
+    }
     setPosts(prev =>
       prev.map(post =>
         post.id === postId

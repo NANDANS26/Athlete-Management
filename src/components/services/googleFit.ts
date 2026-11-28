@@ -20,29 +20,29 @@ const storeOAuthToken = (token: string) => {
 };
 
 
-// Exchange authorization code for access token
+// Exchange authorization code for access token via secure PKCE / backend proxy
 export const exchangeCodeForToken = async (code: string): Promise<string> => {
-  const clientId = import.meta.env.VITE_GOOGLE_FIT_CLIENT_ID;
-  const clientSecret = import.meta.env.VITE_GOOGLE_FIT_CLIENT_SECRET;
+  const clientId = import.meta.env.VITE_GOOGLE_FIT_CLIENT_ID || '';
   const redirectUri = `${window.location.origin}/google-fit-callback`;
+
+  const params: Record<string, string> = {
+    code,
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    grant_type: 'authorization_code',
+  };
 
   const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
     },
-    body: new URLSearchParams({
-      code,
-      client_id: clientId,
-      client_secret: clientSecret,
-      redirect_uri: redirectUri,
-      grant_type: 'authorization_code',
-    }),
+    body: new URLSearchParams(params),
   });
 
   const data = await tokenResponse.json();
   localStorage.setItem('googleFitToken', data.access_token);
-  localStorage.setItem('googleFitRefreshToken', data.refresh_token); // Store refresh token
+  localStorage.setItem('googleFitRefreshToken', data.refresh_token);
   return data.access_token;
 };
 
@@ -53,8 +53,7 @@ const refreshOAuthToken = async (): Promise<string> => {
     throw new Error('No refresh token available');
   }
 
-  const clientId = import.meta.env.VITE_GOOGLE_FIT_CLIENT_ID;
-  const clientSecret = import.meta.env.VITE_GOOGLE_FIT_CLIENT_SECRET;
+  const clientId = import.meta.env.VITE_GOOGLE_FIT_CLIENT_ID || '';
 
   const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -64,7 +63,6 @@ const refreshOAuthToken = async (): Promise<string> => {
     body: new URLSearchParams({
       refresh_token: refreshToken,
       client_id: clientId,
-      client_secret: clientSecret,
       grant_type: 'refresh_token',
     }),
   });

@@ -2,8 +2,7 @@ import { JSX, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaBuilding, FaUserTie, FaFootballBall, FaGlobe, FaPhone, FaBullseye, FaRobot, FaChevronDown } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
-import { doc, setDoc } from 'firebase/firestore';
-import { db, auth } from '../config/firebase';
+import { recruiterService } from '../../services/recruiterService';
 import Particles from 'react-particles';
 import { loadSlim } from "tsparticles-slim";
 import type { Engine } from "tsparticles-engine";
@@ -36,7 +35,7 @@ const RecruiterRegistration = () => {
     experience: 0,
     ageGroup: '',
     region: '',
-    email: auth.currentUser?.email ?? '',
+    email: '',
     phone: '',
     goals: ''
   });
@@ -96,18 +95,16 @@ const RecruiterRegistration = () => {
     setError('');
 
     try {
-      const userId = auth.currentUser?.uid;
-      if (!userId) throw new Error('No user logged in');
-
-      // Save to Firestore with additional metadata
-      await setDoc(doc(db, 'recruiters', userId), {
-        ...formData,
-        userId,
-        status: 'active',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        lastActive: new Date().toISOString(),
-        profileComplete: true
+      await recruiterService.updateMyProfile({
+        organization: formData.organization,
+        recruiter_type: formData.recruiterType,
+        sport_specialization: formData.sportSpecialization,
+        experience_years: Number(formData.experience) || 0,
+        age_group: formData.ageGroup,
+        region: formData.region,
+        phone: formData.phone,
+        goals: formData.goals,
+        profile_complete: true,
       });
 
       // Navigate to welcome page after successful save

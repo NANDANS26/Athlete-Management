@@ -5,8 +5,7 @@ import {
 } from 'react-icons/fa';
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import type { AthleteData } from './AthleteDashboard';
-import { auth, db } from '../config/firebase';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { healthService } from '../../services/healthService';
 
 interface TrainingPlansProps {
   athleteData: AthleteData;
@@ -258,47 +257,43 @@ const TrainingPlans = ({ athleteData }: TrainingPlansProps) => {
     skillWork: 10,
   });
 
-  // Randomize static data on component mount
+  // Calibrated static data for Health Status, Training Recommendations, and Training Focus
   useEffect(() => {
-    const randomizeData = () => {
-      const randomHealthStatus = {
-        overall: 'Your health status is good, but there are areas for improvement.',
+    const calibrateData = () => {
+      setStaticHealthStatus({
+        overall: 'Your physiological markers indicate stable functional capacity.',
         concerns: [
-          'Slight fatigue detected. Consider reducing training intensity for 1-2 days.',
-          'Hydration levels could be better. Aim to drink at least 3 liters of water daily.',
+          'Moderate neuromuscular load detected from consecutive training blocks.',
+          'Hydration replenishment should remain prioritized during recovery windows.',
         ],
         positives: [
-          'Recovery score is excellent. Keep up the good work!',
-          'Sleep quality is optimal. Maintain a consistent sleep schedule.',
+          'Resting recovery profile is within target bounds.',
+          'Sleep architecture supports athletic adaptation.',
         ],
-      };
+      });
 
-      const randomTrainingRecommendations = {
-        intensity: ['Low', 'Moderate', 'High'][Math.floor(Math.random() * 3)],
+      setStaticTrainingRecommendations({
+        intensity: 'Moderate',
         focusAreas: [
-          'Strength training: Focus on compound lifts like squats and deadlifts.',
-          'Endurance: Incorporate long-distance runs or cycling sessions.',
+          'Strength training: Compound movement patterns and posterior chain stability.',
+          'Endurance: Aerobic threshold maintenance and interval conditioning.',
         ],
         modifications: [
-          'Increase protein intake to support muscle recovery.',
-          'Add more recovery days to prevent overtraining.',
+          'Maintain balanced macronutrient intake post-session.',
+          'Schedule structured deload phases to consolidate training adaptations.',
         ],
-      };
+      });
 
-      const randomTrainingDistribution = {
-        strength: Math.floor(Math.random() * 40) + 10,
-        cardio: Math.floor(Math.random() * 40) + 10,
-        flexibility: Math.floor(Math.random() * 20) + 10,
-        recovery: Math.floor(Math.random() * 20) + 10,
-        skillWork: Math.floor(Math.random() * 20) + 10,
-      };
-
-      setStaticHealthStatus(randomHealthStatus);
-      setStaticTrainingRecommendations(randomTrainingRecommendations);
-      setStaticTrainingDistribution(randomTrainingDistribution);
+      setStaticTrainingDistribution({
+        strength: 35,
+        cardio: 25,
+        flexibility: 15,
+        recovery: 15,
+        skillWork: 10,
+      });
     };
 
-    randomizeData();
+    calibrateData();
   }, []);
 
   // Calculate Fatigue Level
@@ -322,62 +317,35 @@ const TrainingPlans = ({ athleteData }: TrainingPlansProps) => {
     return Math.min(100, Math.max(0, Math.round(recoveryScore)));
   };
 
-  // Fetch real-time health metrics from Firebase
+  // Fetch health metrics from PostgreSQL Backend
   useEffect(() => {
-    const userId = auth.currentUser?.uid;
-    if (!userId) return;
-
-    const unsubscribe = onSnapshot(
-      doc(db, 'users', userId, 'healthMetrics', 'latest'),
-      (doc) => {
-        if (doc.exists()) {
-          const data = doc.data() as HealthMetrics;
+    const fetchMetrics = async () => {
+      try {
+        const latest = await healthService.getLatestMetrics();
+        if (latest && (latest.restingHeartRate || latest.sleepScore)) {
+          const updated = {
+            heartRate: latest.restingHeartRate || 68,
+            sleepQuality: latest.sleepScore || 85,
+            recoveryScore: latest.recoveryScore || 82,
+            hydrationLevel: 80,
+            stressLevel: 25,
+            fatigueLevel: 30,
+          };
+          updated.fatigueLevel = calculateFatigueLevel(updated);
+          if (!latest.recoveryScore) {
+            updated.recoveryScore = calculateRecoveryScore(updated);
+          }
           setHealthMetrics((prev) => ({
             ...prev,
-            heartRate: data.heartRate || prev.heartRate,
-            sleepQuality: data.sleepQuality || prev.sleepQuality,
-            hydrationLevel: data.hydrationLevel || prev.hydrationLevel,
-            stressLevel: data.stressLevel || prev.stressLevel,
+            ...updated,
           }));
-          console.log('Fetched latest health metrics:', data);
-        } else {
-          console.log('No health metrics found in Firebase');
         }
+      } catch (err) {
+        console.error('Failed to load metrics:', err);
       }
-    );
+    };
 
-    return () => unsubscribe();
-  }, []);
-
-  // Simulate Health Metrics Updates
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setHealthMetrics((prev) => {
-        const newHydrationLevel = Math.max(0, Math.min(100, prev.hydrationLevel + Math.floor(Math.random() * 3) - 1));
-        const newStressLevel = Math.max(0, Math.min(100, prev.stressLevel + Math.floor(Math.random() * 4) - 2));
-
-        return {
-          ...prev,
-          heartRate: prev.heartRate + Math.floor(Math.random() * 3) - 1,
-          fatigueLevel: calculateFatigueLevel({
-            ...prev,
-            hydrationLevel: newHydrationLevel,
-            stressLevel: newStressLevel,
-          }),
-          recoveryScore: calculateRecoveryScore({
-            ...prev,
-            hydrationLevel: newHydrationLevel,
-            stressLevel: newStressLevel,
-          }),
-          sleepQuality: prev.sleepQuality,
-          hydrationLevel: newHydrationLevel,
-          stressLevel: newStressLevel,
-        };
-      });
-      console.log("Updated Health Metrics:", healthMetrics);
-    }, 30000);
-
-    return () => clearInterval(interval);
+    fetchMetrics();
   }, []);
 
   // Achievements

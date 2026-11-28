@@ -2,8 +2,7 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { FaUserTie, FaRocket, FaChartLine, FaSearch, FaHandshake } from 'react-icons/fa';
-import { doc, getDoc } from 'firebase/firestore';
-import { db, auth } from '../config/firebase';
+import { recruiterService } from '../../services/recruiterService';
 import Particles from 'react-particles';
 import { loadSlim } from "tsparticles-slim";
 import type { Engine } from "tsparticles-engine";
@@ -60,12 +59,14 @@ const WelcomeRecruiter = () => {
   useEffect(() => {
     const fetchRecruiterData = async () => {
       try {
-        const userId = auth.currentUser?.uid;
-        if (!userId) return;
-
-        const recruiterDoc = await getDoc(doc(db, 'recruiters', userId));
-        if (recruiterDoc.exists()) {
-          setRecruiterData(recruiterDoc.data() as RecruiterData);
+        const prof = await recruiterService.getMyProfile();
+        if (prof) {
+          setRecruiterData({
+            fullName: prof.fullName,
+            organization: prof.organization,
+            recruiterType: prof.recruiter_type || 'Scout',
+            sportSpecialization: prof.sport_specialization || 'Multi-Sport',
+          });
         }
       } catch (error) {
         console.error('Error fetching recruiter data:', error);

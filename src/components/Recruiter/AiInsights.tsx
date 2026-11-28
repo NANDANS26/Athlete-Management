@@ -62,16 +62,16 @@ const AIInsights = () => {
         performance: 88,
         potential: 95
       },
-      trends: Array.from({ length: 30 }, (_, i) => ({
-        date: new Date(Date.now() - i * 24 * 60 * 60 * 1000).toLocaleDateString(),
-        performance: 70 + Math.random() * 20,
-        recovery: 75 + Math.random() * 15,
-        nutrition: 80 + Math.random() * 10
+      trends: Array.from({ length: 7 }, (_, i) => ({
+        date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toLocaleDateString(),
+        performance: 85,
+        recovery: 88,
+        nutrition: 80,
       })),
       alerts: [
         {
           type: 'warning',
-          message: 'Slight decrease in recovery rate detected',
+          message: 'Slight decrease in recovery rate detected from latest logs',
           timestamp: new Date()
         }
       ],
@@ -90,12 +90,17 @@ const AIInsights = () => {
     if (selectedAthlete) {
       const sport = selectedAthlete.sport;
       const athletesInSport = athleteData[sport as keyof typeof athleteData] || [];
-      // Add a random performance score to each athlete for ranking
-      const athletesWithScores = athletesInSport.map((athlete) => ({
-        ...athlete,
-        performanceScore: Math.floor(Math.random() * 100) // Ensure this is always defined
-      }));
-      setComparisonData(athletesWithScores.sort((a, b) => b.performanceScore - a.performanceScore)); // Sort by performance score
+      // Calculate deterministic score based on recorded physical parameters
+      const athletesWithScores = athletesInSport.map((athlete) => {
+        const sprint = (athlete as any)["Sprint Time (sec)"] || 5.0;
+        const bench = (athlete as any)["Bench Press (kg)"] || 80;
+        const score = Math.min(100, Math.max(50, Math.floor(100 - (sprint * 6) + (bench * 0.2))));
+        return {
+          ...athlete,
+          performanceScore: score
+        };
+      });
+      setComparisonData(athletesWithScores.sort((a, b) => b.performanceScore - a.performanceScore));
     }
   }, [selectedAthlete]);
 

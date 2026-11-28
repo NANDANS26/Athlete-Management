@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FaHandshake, FaTrophy, FaChartLine, FaBell, FaFileContract } from 'react-icons/fa';
+import { FaHandshake, FaTrophy, FaChartLine, FaBell, FaFileContract, FaUserShield } from 'react-icons/fa';
 import type { AthleteData } from './AthleteDashboard';
+import { scoutingService } from '../../services/scoutingService';
 
 interface RecruitmentProps {
   athleteData: AthleteData;
@@ -59,6 +60,44 @@ const Recruitment = ({ athleteData }: RecruitmentProps) => {
   });
 
   const [selectedOffer, setSelectedOffer] = useState<Offer | null>(null);
+  const [consents, setConsents] = useState<any[]>([]);
+  const [recruiterIdInput, setRecruiterIdInput] = useState('');
+  const [consentSuccess, setConsentSuccess] = useState('');
+
+  const fetchConsents = async () => {
+    try {
+      const res = await scoutingService.listConsents();
+      setConsents(res || []);
+    } catch (err) {
+      console.warn('Failed to fetch consents:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchConsents();
+  }, []);
+
+  const handleGrantConsent = async () => {
+    if (!recruiterIdInput.trim()) return;
+    try {
+      await scoutingService.grantConsent(recruiterIdInput.trim(), 'performance', 30);
+      setConsentSuccess('Consent granted successfully');
+      setRecruiterIdInput('');
+      fetchConsents();
+      setTimeout(() => setConsentSuccess(''), 4000);
+    } catch (err: any) {
+      alert(`Error granting consent: ${err?.message || 'Invalid Recruiter ID'}`);
+    }
+  };
+
+  const handleRevokeConsent = async (consentId: string) => {
+    try {
+      await scoutingService.revokeConsent(consentId);
+      fetchConsents();
+    } catch (err: any) {
+      alert(`Error revoking consent: ${err?.message || 'Failed'}`);
+    }
+  };
 
   const aiInsights = [
     "Your recent performance metrics indicate high interest from professional clubs",
@@ -166,6 +205,83 @@ const Recruitment = ({ athleteData }: RecruitmentProps) => {
           <p className="text-3xl font-bold">{careerMetrics.recruitmentScore}/100</p>
         </motion.div>
       </div>
+
+      {/* Recruiter Access Consents (Rule 7 Enforcement) */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="bg-white/10 backdrop-blur-lg p-6 rounded-xl"
+        data-testid="consent-management-card"
+      >
+        <div className="flex items-center gap-3 mb-4">
+          <FaUserShield className="text-primary text-2xl" />
+          <div>
+            <h2 className="text-xl font-semibold">Recruiter Data Access Consents</h2>
+            <p className="text-sm text-gray-400">Manage recruiter permissions to access your physical benchmarks and health data (Rule 7 Consent Matrix).</p>
+          </div>
+        </div>
+
+        {consentSuccess && (
+          <div className="mb-4 p-3 bg-green-500/20 text-green-400 rounded-lg text-sm">
+            {consentSuccess}
+          </div>
+        )}
+
+        {/* Grant Consent Box */}
+        <div className="flex flex-col sm:flex-row gap-3 mb-6 p-4 bg-white/5 rounded-lg">
+          <input
+            type="text"
+            placeholder="Recruiter Profile UUID to Grant"
+            value={recruiterIdInput}
+            onChange={(e) => setRecruiterIdInput(e.target.value)}
+            className="flex-1 bg-black/20 rounded-lg px-4 py-2 text-white border border-white/10 focus:ring-2 focus:ring-primary"
+            data-testid="input-grant-recruiter-id"
+          />
+          <button
+            onClick={handleGrantConsent}
+            className="px-6 py-2 bg-primary hover:bg-primary/80 rounded-lg font-medium transition-colors"
+            data-testid="btn-grant-consent"
+          >
+            Grant Access
+          </button>
+        </div>
+
+        {/* Consents Table */}
+        <div className="space-y-3">
+          <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Active Access Grants</h3>
+          {consents.length === 0 ? (
+            <p className="text-gray-400 text-sm py-2" data-testid="consents-empty-state">No recruiters currently have access to your private performance or medical records.</p>
+          ) : (
+            consents.map((c) => (
+              <div
+                key={c.id}
+                className="flex items-center justify-between p-4 bg-white/5 rounded-lg border border-white/10"
+                data-testid={`consent-row-${c.id}`}
+              >
+                <div>
+                  <h4 className="font-semibold text-white">{c.recruiterName || 'Recruiter'}</h4>
+                  <p className="text-xs text-gray-400">{c.organization || 'Independent'} • Scope: <span className="text-primary uppercase font-medium">{c.scope}</span></p>
+                  <p className="text-xs text-gray-400">Expires: {c.expiresAt ? new Date(c.expiresAt).toLocaleDateString() : 'N/A'}</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className={`text-xs px-2 py-1 rounded font-medium ${c.status === 'approved' ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
+                    {c.status.toUpperCase()}
+                  </span>
+                  {c.status === 'approved' && (
+                    <button
+                      onClick={() => handleRevokeConsent(c.id)}
+                      className="px-3 py-1 bg-red-500/20 hover:bg-red-500/30 text-red-400 text-xs rounded transition-colors"
+                      data-testid={`btn-revoke-consent-${c.id}`}
+                    >
+                      Revoke Access
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </motion.div>
 
       {/* Active Offers */}
       <motion.div

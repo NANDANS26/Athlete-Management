@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaGoogle, FaEye, FaEyeSlash, FaLock, FaEnvelope, FaUser } from 'react-icons/fa';
-import { createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, updateProfile } from 'firebase/auth';
-import { auth } from '../config/firebase';
+import { FaEye, FaEyeSlash, FaLock, FaEnvelope, FaUser } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
 import Particles from 'react-particles';
 import { loadSlim } from 'tsparticles-slim';
 import type { Engine } from 'tsparticles-engine';
+import { authService } from '../../services/authService';
 
 const SignUp = () => {
   const [formData, setFormData] = useState({
@@ -21,6 +20,7 @@ const SignUp = () => {
   const [error, setError] = useState('');
   const [isShaking, setIsShaking] = useState(false);
   const [passwordStrength, setPasswordStrength] = useState(0);
+  const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
 
   const particlesInit = async (engine: Engine) => {
@@ -78,32 +78,31 @@ const SignUp = () => {
       return;
     }
 
+    setIsLoading(true);
     try {
-      const userCredential = await createUserWithEmailAndPassword(auth, formData.email, formData.password);
-      await updateProfile(userCredential.user, {
-        displayName: formData.fullName,
+      // Register new user on PostgreSQL backend
+      await authService.register({
+        email: formData.email,
+        password: formData.password,
+        full_name: formData.fullName,
+        role: 'athlete',
+      });
+      // Automatically log in
+      await authService.login({
+        email: formData.email,
+        password: formData.password,
       });
       navigate('/select-role');
-    } catch (error: any) {
-      setError(error.message);
+    } catch (err: any) {
+      setError(err?.data?.error?.message || err?.message || 'Registration failed');
       setIsShaking(true);
+      setIsLoading(false);
       setTimeout(() => setIsShaking(false), 500);
-    }
-  };
-
-  const handleGoogleSignUp = async () => {
-    const provider = new GoogleAuthProvider();
-    try {
-      await signInWithPopup(auth, provider);
-      navigate('/select-role');
-    } catch (error: any) {
-      setError('Google sign-up failed');
     }
   };
 
   return (
     <div className="min-h-screen flex items-center justify-center relative overflow-hidden bg-black">
-      {/* Particles Background */}
       <Particles
         id="tsparticles"
         init={particlesInit}
@@ -121,7 +120,6 @@ const SignUp = () => {
         }}
       />
 
-      {/* Glowing Gradient Overlay */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -129,7 +127,6 @@ const SignUp = () => {
         className="absolute inset-0 bg-gradient-to-br from-blue-900/20 to-black/80"
       />
 
-      {/* Sign-Up Card */}
       <motion.div
         initial={{ opacity: 0, scale: 0.8 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -138,17 +135,15 @@ const SignUp = () => {
           ${isShaking ? 'animate-shake' : ''} shadow-2xl hover:shadow-blue-500/40 
           transition-all duration-300 transform hover:-translate-y-2 border border-white/10`}
       >
-        {/* Title */}
         <motion.h2
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, delay: 0.2 }}
           className="text-4xl font-bold text-center mb-8 text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-cyan-400"
         >
-          Join Us! 🌟
+          Join Us Today! 🚀
         </motion.h2>
 
-        {/* Error Message */}
         <AnimatePresence>
           {error && (
             <motion.div
@@ -162,11 +157,9 @@ const SignUp = () => {
           )}
         </AnimatePresence>
 
-        {/* Sign-Up Form */}
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Full Name Input */}
           <motion.div
-            initial={{ opacity: 0, x: -20 }}
+            initial={{ opacity: 0, x: -50 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.3 }}
             className="relative"
@@ -178,14 +171,15 @@ const SignUp = () => {
               value={formData.fullName}
               onChange={handleInputChange}
               placeholder="Full Name"
+              required
               className="w-full bg-black/20 rounded-lg py-3 px-10 text-white placeholder-blue-300 
                 focus:ring-2 focus:ring-blue-500 focus:bg-black/30 transition-all duration-300"
+              disabled={isLoading}
             />
           </motion.div>
 
-          {/* Email Input */}
           <motion.div
-            initial={{ opacity: 0, x: -20 }}
+            initial={{ opacity: 0, x: 50 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.4 }}
             className="relative"
@@ -196,15 +190,16 @@ const SignUp = () => {
               name="email"
               value={formData.email}
               onChange={handleInputChange}
-              placeholder="Email Address"
+              placeholder="Email"
+              required
               className="w-full bg-black/20 rounded-lg py-3 px-10 text-white placeholder-blue-300 
                 focus:ring-2 focus:ring-blue-500 focus:bg-black/30 transition-all duration-300"
+              disabled={isLoading}
             />
           </motion.div>
 
-          {/* Password Input */}
           <motion.div
-            initial={{ opacity: 0, x: -20 }}
+            initial={{ opacity: 0, x: -50 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.5 }}
             className="relative"
@@ -215,36 +210,40 @@ const SignUp = () => {
               name="password"
               value={formData.password}
               onChange={handleInputChange}
-              placeholder="Password"
+              placeholder="Password (min 8 chars)"
+              required
               className="w-full bg-black/20 rounded-lg py-3 px-10 text-white placeholder-blue-300 
                 focus:ring-2 focus:ring-blue-500 focus:bg-black/30 transition-all duration-300"
+              disabled={isLoading}
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-400 hover:text-blue-200 transition-colors"
+              disabled={isLoading}
             >
               {showPassword ? <FaEyeSlash /> : <FaEye />}
             </button>
           </motion.div>
 
-          {/* Password Strength Indicator */}
           {formData.password && (
-            <div className="flex gap-1">
-              {[...Array(4)].map((_, i) => (
-                <div
-                  key={i}
-                  className={`h-1 flex-1 rounded-full transition-colors duration-300 ${
-                    i < passwordStrength ? 'bg-blue-500' : 'bg-gray-600'
-                  }`}
-                />
-              ))}
+            <div className="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${
+                  passwordStrength === 1
+                    ? 'w-1/4 bg-red-500'
+                    : passwordStrength === 2
+                    ? 'w-2/4 bg-yellow-500'
+                    : passwordStrength === 3
+                    ? 'w-3/4 bg-blue-500'
+                    : 'w-full bg-green-500'
+                }`}
+              />
             </div>
           )}
 
-          {/* Confirm Password Input */}
           <motion.div
-            initial={{ opacity: 0, x: -20 }}
+            initial={{ opacity: 0, x: 50 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.6 }}
             className="relative"
@@ -256,75 +255,47 @@ const SignUp = () => {
               value={formData.confirmPassword}
               onChange={handleInputChange}
               placeholder="Confirm Password"
+              required
               className="w-full bg-black/20 rounded-lg py-3 px-10 text-white placeholder-blue-300 
                 focus:ring-2 focus:ring-blue-500 focus:bg-black/30 transition-all duration-300"
+              disabled={isLoading}
             />
             <button
               type="button"
               onClick={() => setShowConfirmPassword(!showConfirmPassword)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-400 hover:text-blue-200 transition-colors"
+              disabled={isLoading}
             >
               {showConfirmPassword ? <FaEyeSlash /> : <FaEye />}
             </button>
           </motion.div>
 
-          {/* Terms & Conditions Checkbox */}
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.8, delay: 0.7 }}
-            className="flex items-center"
-          >
-            <input
-              type="checkbox"
-              name="agreeToTerms"
-              checked={formData.agreeToTerms}
-              onChange={handleInputChange}
-              className="mr-2 accent-blue-500"
-            />
-            <label className="text-sm text-blue-300">
-              I agree to the{' '}
-              <a href="#" className="text-blue-400 hover:text-blue-200">
-                Terms & Conditions
-              </a>
+          <div className="flex items-center text-sm">
+            <label className="flex items-center text-blue-300">
+              <input
+                type="checkbox"
+                name="agreeToTerms"
+                checked={formData.agreeToTerms}
+                onChange={handleInputChange}
+                className="mr-2 accent-blue-500"
+                disabled={isLoading}
+              />
+              I agree to the Terms & Conditions
             </label>
-          </motion.div>
+          </div>
 
-          {/* Create Account Button */}
           <motion.button
             type="submit"
             whileHover={{ scale: 1.05, boxShadow: '0px 0px 12px rgba(59, 130, 246, 0.8)' }}
             whileTap={{ scale: 0.95 }}
             className="w-full bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 
-              text-white py-3 rounded-lg font-semibold transition-all duration-300"
+              text-white py-3 rounded-lg font-semibold transition-all duration-300 cursor-pointer"
+            disabled={isLoading}
           >
-            Create Account
+            {isLoading ? 'Creating account...' : 'Sign Up'}
           </motion.button>
         </form>
 
-        {/* Divider */}
-        <div className="mt-6 relative">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-gray-600"></div>
-          </div>
-          <div className="relative flex justify-center text-sm">
-            <span className="px-2 bg-black text-blue-300">Or sign up with</span>
-          </div>
-        </div>
-
-        {/* Google Sign-Up Button */}
-        <motion.button
-          onClick={handleGoogleSignUp}
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          className="mt-4 w-full flex items-center justify-center gap-2 bg-black/20 hover:bg-black/30 
-            text-white py-3 rounded-lg font-semibold transition-all duration-300"
-        >
-          <FaGoogle />
-          Sign up with Google
-        </motion.button>
-
-        {/* Login Link */}
         <p className="mt-8 text-center text-blue-300">
           Already have an account?{' '}
           <button onClick={() => navigate('/login')} className="text-blue-400 hover:text-blue-200 transition-colors">

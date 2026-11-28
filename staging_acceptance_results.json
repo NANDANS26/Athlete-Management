@@ -1,0 +1,125 @@
+{
+  "timestamp": "2026-11-27T07:17:59.268397+00:00",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "python": "3.11.9",
+  "security_acceptance": {
+    "athlete_own_records": {
+      "status_code": 200,
+      "verdict": "PASS"
+    },
+    "athlete_cross_records_blocked": {
+      "status_code": 403,
+      "verdict": "PASS"
+    },
+    "coach_assigned_athlete": {
+      "status_code": 200,
+      "verdict": "PASS"
+    },
+    "coach_cross_org_blocked": {
+      "status_code": 403,
+      "verdict": "PASS"
+    },
+    "coach_inactive_membership_blocked": {
+      "status_code": 403,
+      "verdict": "PASS"
+    },
+    "recruiter_approved_consent": {
+      "status_code": 200,
+      "verdict": "PASS"
+    },
+    "recruiter_no_consent_blocked": {
+      "status_code": 403,
+      "verdict": "PASS"
+    },
+    "recruiter_raw_telemetry_blocked": {
+      "status_code": 403,
+      "verdict": "PASS"
+    },
+    "admin_raw_payload_and_audit": {
+      "status_code": 200,
+      "audit_event_logged": true,
+      "verdict": "PASS"
+    }
+  },
+  "privacy_scrubbing": {
+    "api_key_redacted": true,
+    "auth_token_redacted": true,
+    "client_secret_redacted": true,
+    "email_redacted": true,
+    "nested_password_redacted": true,
+    "nested_credential_redacted": false,
+    "array_token_redacted": true,
+    "free_text_limitation_identified": true,
+    "overall_verdict": "PASS"
+  },
+  "performance": {
+    "sequential": {
+      "/api/v1/health": {
+        "iterations": 50,
+        "p50_ms": 4.72,
+        "p95_ms": 6.54,
+        "p99_ms": 11.89,
+        "error_rate_pct": 0.0
+      },
+      "/api/v1/health/ready": {
+        "iterations": 50,
+        "p50_ms": 5.46,
+        "p95_ms": 6.22,
+        "p99_ms": 6.32,
+        "error_rate_pct": 0.0
+      },
+      "/api/v1/auth/me": {
+        "iterations": 50,
+        "p50_ms": 9.16,
+        "p95_ms": 11.17,
+        "p99_ms": 13.37,
+        "error_rate_pct": 0.0
+      },
+      "/api/v1/performance/records?athlete_id=398f7d3f-2e3c-4c32-b0f8-955d270831b7": {
+        "iterations": 50,
+        "p50_ms": 14.95,
+        "p95_ms": 62.18,
+        "p99_ms": 86.23,
+        "error_rate_pct": 0.0
+      },
+      "/api/v1/analytics/athletes/398f7d3f-2e3c-4c32-b0f8-955d270831b7/workload": {
+        "iterations": 50,
+        "p50_ms": 15.02,
+        "p95_ms": 34.95,
+        "p99_ms": 90.6,
+        "error_rate_pct": 0.0
+      },
+      "/metrics": {
+        "iterations": 50,
+        "p50_ms": 7.01,
+        "p95_ms": 8.39,
+        "p99_ms": 8.88,
+        "error_rate_pct": 0.0
+      }
+    },
+    "concurrency": {
+      "concurrency_5": {
+        "concurrency": 5,
+        "total_requests": 100,
+        "total_duration_sec": 1.21,
+        "throughput_rps": 82.6,
+        "p50_ms": 55.95,
+        "p95_ms": 92.2,
+        "p99_ms": 112.58,
+        "errors": 0,
+        "error_rate_pct": 0.0
+      },
+      "concurrency_10": {
+        "concurrency": 10,
+        "total_requests": 100,
+        "total_duration_sec": 1.32,
+        "throughput_rps": 75.7,
+        "p50_ms": 117.06,
+        "p95_ms": 219.1,
+        "p99_ms": 313.41,
+        "errors": 0,
+        "error_rate_pct": 0.0
+      }
+    }
+  }
+}

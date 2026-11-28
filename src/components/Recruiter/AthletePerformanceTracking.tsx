@@ -80,17 +80,16 @@ const AthletePerformanceTracking = () => {
           strength: strengthScore,
           endurance: enduranceScore,
           agility: agilityScore,
-          recovery: 70 + Math.random() * 25,
-          mentalHealth: 70 + Math.random() * 25,
+          recovery: 80, // Default baseline when telemetry is pending
+          mentalHealth: 85,
         },
         skillScore: Math.floor(
-          speedScore * 0.2 +
-          strengthScore * 0.2 +
-          enduranceScore * 0.2 +
-          agilityScore * 0.2 +
-          (70 + Math.random() * 25) * 0.2
+          speedScore * 0.25 +
+          strengthScore * 0.25 +
+          enduranceScore * 0.25 +
+          agilityScore * 0.25
         ),
-        recentTrend: ['up', 'down', 'stable'][Math.floor(Math.random() * 3)] as 'up' | 'down' | 'stable',
+        recentTrend: 'stable' as const,
         awards: player.Awards || undefined,
         image: player.Image,
       };
@@ -99,23 +98,17 @@ const AthletePerformanceTracking = () => {
     setAthletes(formattedAthletes);
   }, []);
 
-  // Generate performance data
+  // Set initial performance timeline baseline (not Math.random)
   useEffect(() => {
-    const data = [];
-    const now = new Date();
-    
-    for (let i = 30; i >= 0; i--) {
-      const date = new Date(now);
-      date.setDate(date.getDate() - i);
-      data.push({
-        date: date.toLocaleDateString(),
-        speed: 70 + Math.random() * 20,
-        strength: 65 + Math.random() * 25,
-        endurance: 75 + Math.random() * 15,
-        agility: 80 + Math.random() * 10,
-      });
-    }
-    
+    const data = [
+      {
+        date: 'Baseline',
+        speed: 80,
+        strength: 75,
+        endurance: 82,
+        agility: 85,
+      }
+    ];
     setPerformanceData(data);
   }, []);
 

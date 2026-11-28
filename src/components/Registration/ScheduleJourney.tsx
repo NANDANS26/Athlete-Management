@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { FaCalendarAlt, FaClock, FaRocket } from 'react-icons/fa';
-import { doc, updateDoc } from 'firebase/firestore';
-import { db, auth } from '../config/firebase';
+import { athleteService } from '../../services/athleteService';
 import Particles from 'react-particles';
 import { loadSlim } from "tsparticles-slim";
 import type { Engine } from "tsparticles-engine";
@@ -25,15 +24,10 @@ const ScheduleJourney = () => {
     setError('');
 
     try {
-      const userId = auth.currentUser?.uid;
-      if (!userId) throw new Error('No user logged in');
-
-      // Update athlete document with schedule preferences
-      await updateDoc(doc(db, 'athletes', userId), {
+      await athleteService.updateMyProfile({
         journeyStartDate: startDate,
         preferredTrainingTime: preferredTime,
         scheduleSet: true,
-        updatedAt: new Date().toISOString()
       });
 
       navigate('/athlete-onboarding');
